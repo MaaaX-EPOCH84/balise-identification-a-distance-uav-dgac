@@ -53,7 +53,7 @@ static const char STATUS_PAGE_HTML[] PROGMEM = R"rawliteral(<!doctype html>
     table { width: 100%; border-collapse: collapse; }
     th, td { padding: 0.2rem 0; text-align: left; vertical-align: top; }
     th { width: 45%; color: var(--muted); font-weight: normal; }
-    td { font-variant-numeric: tabular-nums; word-break: break-all; }
+    td { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
     .state { font-size: 1.1rem; font-weight: bold; }
     .ok { color: var(--ok); }
     .warn { color: var(--warn); }
@@ -105,9 +105,14 @@ static const char STATUS_PAGE_HTML[] PROGMEM = R"rawliteral(<!doctype html>
   <section>
     <h2>Batterie</h2>
     <table>
+      <tr><th scope="row">Charge</th><td id="b-pct">&ndash;</td></tr>
+      <tr><th scope="row">Temps restant</th><td id="b-rem">&ndash;</td></tr>
       <tr><th scope="row">Cellule</th><td id="b-mv">&ndash;</td></tr>
       <tr><th scope="row">Alerte</th><td id="b-low">&ndash;</td></tr>
+      <tr><th scope="row">Santé</th><td id="b-health">&ndash;</td></tr>
+      <tr><th scope="row">Apprentissage</th><td id="b-cycle">&ndash;</td></tr>
     </table>
+    <p class="note">Temps restant avant la réserve de 10 minutes, estimé sur la courbe de décharge mesurée.</p>
   </section>
 
   <section>
@@ -134,6 +139,22 @@ static const char STATUS_PAGE_HTML[] PROGMEM = R"rawliteral(<!doctype html>
     }
 
     function deg(e5) { return (e5 / 1e5).toFixed(5) + '°'; }
+
+    function duration(s) {
+      const min = Math.round(s / 60);
+      return min >= 60 ? Math.floor(min / 60) + ' h ' + String(min % 60).padStart(2, '0') + ' min' : min + ' min';
+    }
+
+    // What became of the discharge since power-on, for the learning of the cell duration
+    const CYCLES = {
+      'pending': 'départ en cours d’évaluation',
+      'tracking': 'décharge suivie',
+      'learnt': 'décharge apprise',
+      'ignored-start': 'ignorée : cellule pas pleine au départ',
+      'ignored-charge': 'ignorée : charge détectée',
+      'ignored-nofix': 'ignorée : trop longtemps sans fix',
+      'rejected': 'rejetée : trop loin de la durée apprise'
+    };
 
     function show(s) {
       const f = s.frame;
@@ -162,12 +183,25 @@ static const char STATUS_PAGE_HTML[] PROGMEM = R"rawliteral(<!doctype html>
       put('g-sats', String(g.sats));
       put('g-hdop', g.hdop.toFixed(2));
 
-      if (s.bat) {
-        put('b-mv', (s.bat.mv / 1000).toFixed(2) + ' V');
-        put('b-low', s.bat.low ? 'Batterie faible : se poser' : 'Non', s.bat.low ? 'bad' : 'ok');
+      const b = s.bat;
+      if (b) {
+        if (b.chg) {
+          put('b-pct', 'En charge');
+          put('b-rem', '–');
+        } else if (b.pct === null) {
+          put('b-pct', 'Mesure en cours…');
+          put('b-rem', '–');
+        } else {
+          put('b-pct', b.pct + ' %', b.pct <= 0 ? 'bad' : (b.pct < 20 ? 'warn' : 'ok'));
+          put('b-rem', duration(b.rem), b.rem <= 0 ? 'bad' : '');
+        }
+        put('b-mv', (b.mv / 1000).toFixed(2) + ' V');
+        put('b-low', b.low ? 'Batterie faible : se poser' : 'Non', b.low ? 'bad' : 'ok');
+        put('b-health', b.health + ' %' + (b.replace ? ' : à remplacer' : ''), b.replace ? 'bad' : 'ok');
+        put('b-cycle', (CYCLES[b.cycle] || b.cycle) + ' · ' + (b.cycles > 1 ? 'moyenne de ' + b.cycles + ' décharges' : 'durée de référence'));
       } else {
+        for (const id of ['b-pct', 'b-rem', 'b-low', 'b-health', 'b-cycle']) { put(id, '–'); }
         put('b-mv', 'Non mesurée');
-        put('b-low', '–');
       }
 
       if (s.max) {

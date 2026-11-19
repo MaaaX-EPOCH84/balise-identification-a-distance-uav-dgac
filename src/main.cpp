@@ -33,6 +33,7 @@
 #include "storage/eeprom_manager.h"
 #include "hardware/led_manager.h"
 #include "hardware/battery_monitor.h"
+#include "hardware/battery_gauge.h"
 #include "network/wifi_manager.h"
 #include "network/web_server.h"
 #include "network/status_page.h"
@@ -96,7 +97,7 @@ static volatile uint32_t _web_status_count = 0; // /status.json answers: proves 
 #define WEB_TASK_STACK           6144
 #define WEB_TASK_PRIORITY        1     // Same as loopTask: time-sliced, never ahead of it
 #define WEB_TASK_PERIOD_MS       5
-#define STATUS_JSON_SIZE         640
+#define STATUS_JSON_SIZE         768
 #define STATUS_REFRESH_MS        500
 
 static SemaphoreHandle_t _status_mutex = nullptr;
@@ -194,6 +195,7 @@ void setup() {
     // Initialize battery measurement
     // -------------------------------------------------------------------------------------------
     batteryMonitor.begin(PIN_BATTERY);
+    batteryGauge.begin();
 #ifdef TELEMETRIE_BATTERIE
     benchTelemetry.begin();
     DEBUG_INFO("Bench telemetry ON (bench build, never fly it): boot " +
@@ -387,9 +389,23 @@ static void refreshStatusJson() {
         gps_mute ? "true" : "false");
 
     if (batteryMonitor.isAvailable()) {
-        appendf(json, sizeof(json), &n, ",\"bat\":{\"mv\":%u,\"low\":%s}",
+        appendf(json, sizeof(json), &n, ",\"bat\":{\"mv\":%u,\"low\":%s",
             static_cast<unsigned>(batteryMonitor.getVoltageMv()),
             batteryMonitor.isLow() ? "true" : "false");
+        // Charge and remaining time: none before a minute of readings, none while charging
+        if (batteryGauge.isReady() && !batteryGauge.isCharging()) {
+            appendf(json, sizeof(json), &n, ",\"pct\":%u,\"rem\":%lu",
+                static_cast<unsigned>(batteryGauge.getPercent()),
+                static_cast<unsigned long>(batteryGauge.getRemainingS()));
+        } else {
+            appendf(json, sizeof(json), &n, ",\"pct\":null,\"rem\":null");
+        }
+        appendf(json, sizeof(json), &n, ",\"chg\":%s,\"health\":%u,\"replace\":%s,\"cycles\":%u,\"cycle\":\"%s\"}",
+            batteryGauge.isCharging() ? "true" : "false",
+            static_cast<unsigned>(batteryGauge.getHealthPercent()),
+            batteryGauge.needsReplacement() ? "true" : "false",
+            static_cast<unsigned>(batteryGauge.getLearntCount()),
+            BatteryGauge::cycleStateName(batteryGauge.getCycleState()));
     } else {
         appendf(json, sizeof(json), &n, ",\"bat\":null");
     }
@@ -461,7 +477,7 @@ static void webTask(void* parameters) {
  *
  * Yellow says what is wrong: off when nothing is, slow blink until the GPS is first heard,
  * fast blink while searching for a fix, steady when the GPS is mute or the radio lost. A low
- * battery will get its own pattern, a double flash.
+ * battery outranks all of these, with a short-short-long pattern.
  */
 static void updateIndicators() {
     const bool gps_mute = isGpsMute();
@@ -515,6 +531,10 @@ void loop() {
     ledWarning.update();
     updateIndicators();
     batteryMonitor.update();
+    if (batteryMonitor.isAvailable()) {
+        batteryGauge.update(millis(), batteryMonitor.getVoltageMv(),
+                            gpsManager.getData().has_fix && !isGpsMute());
+    }
     
     // -------------------------------------------------------------------------------------------
     // Update GPS data
@@ -628,6 +648,17 @@ void loop() {
             DEBUG_INFO("Battery: cell=" + String(batteryMonitor.getVoltageMv()) + " mV" +
                        " pin=" + String(batteryMonitor.getPinVoltageMv()) + " mV" +
                        " low=" + String(batteryMonitor.isLow() ? "YES" : "NO"));
+            // Median under load. On the USB of the board, switch off, the cell rests and reads
+            // too high: the charge is only right in flight, on the status page.
+            DEBUG_INFO("Gauge: median=" + String(batteryGauge.getMedianMv()) + " mV" +
+                       " pct=" + String(batteryGauge.getPercent()) +
+                       " rem=" + String(batteryGauge.getRemainingS() / 60) + " min" +
+                       " chg=" + String(batteryGauge.isCharging() ? "YES" : "NO") +
+                       " health=" + String(batteryGauge.getHealthPercent()) + "%" +
+                       " learnt=" + String(batteryGauge.getLearntFullS()) + " s" +
+                       " n=" + String(batteryGauge.getLearntCount()) +
+                       " cycle=" + BatteryGauge::cycleStateName(batteryGauge.getCycleState()) +
+                       " closed=" + String(batteryGauge.getLastClosedFullS()) + " s");
         }
         DEBUG_INFO(beaconManager.getStateString());
         DEBUG_INFO(beaconManager.getTxStatsString());
