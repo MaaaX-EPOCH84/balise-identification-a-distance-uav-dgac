@@ -31,6 +31,7 @@
 #include "beacon/beacon_manager.h"
 #include "gps/gps_manager.h"
 #include "storage/eeprom_manager.h"
+#include "storage/event_log.h"
 #include "hardware/led_manager.h"
 #include "hardware/battery_monitor.h"
 #include "hardware/battery_gauge.h"
@@ -39,6 +40,8 @@
 #include "network/status_page.h"
 #include "utils/debug_utils.h"
 #include "utils/string_utils.h"
+#include <esp_system.h>
+#include <esp_rom_sys.h>
 #ifdef TELEMETRIE_BATTERIE
 #include "beacon/bench_telemetry.h"
 #endif
@@ -70,6 +73,11 @@
 #define GPS_SILENCE_MS           5000
 #define WIFI_TX_FAIL_LIMIT       3
 #define LED_TEST_MS              1000
+
+// Event log: its flash writes are made right after a frame went out, so that a write stalling
+// the processor cannot delay the next one. When no frame has gone out for this long, nothing
+// is being sent and the writes go at once.
+#define EVENT_FLUSH_IDLE_MS      3500
 
 // ================================================================================================
 // GLOBAL STATE
@@ -124,6 +132,13 @@ static bool _fix_seen = false;
 static uint32_t _fix_since_ms = 0;
 static bool _hdop_good = false;
 static uint32_t _hdop_good_since_ms = 0;
+
+// Event log: frame count at the last flush check, and the longest flush since boot
+static uint32_t _event_frames_seen = 0;
+static uint32_t _event_flush_max_us = 0;
+
+static void printEventLog();
+static void updateEventLog();
 
 // ================================================================================================
 // SETUP
@@ -196,6 +211,15 @@ void setup() {
     // -------------------------------------------------------------------------------------------
     batteryMonitor.begin(PIN_BATTERY);
     batteryGauge.begin();
+
+    // -------------------------------------------------------------------------------------------
+    // Event log: this boot and its cause first, then what the previous boots left
+    // -------------------------------------------------------------------------------------------
+    // The chip's own reason comes along: a reset through the USB reads UNKNOWN in the first
+    eventLog.begin(static_cast<uint16_t>((esp_rom_get_reset_reason(0) & 0xFF) << 8 |
+                                         (esp_reset_reason() & 0xFF)), millis());
+    eventLog.flush();
+    printEventLog();
 #ifdef TELEMETRIE_BATTERIE
     benchTelemetry.begin();
     DEBUG_INFO("Bench telemetry ON (bench build, never fly it): boot " +
@@ -479,11 +503,17 @@ static void webTask(void* parameters) {
  * fast blink while searching for a fix, steady when the GPS is mute or the radio lost. A low
  * battery outranks all of these, with a short-short-long pattern.
  */
+/**
+ * @return true when the radio was never started, or refused WIFI_TX_FAIL_LIMIT frames in a row
+ */
+static bool isWifiLost() {
+    return !_wifi_ready || beaconManager.getConsecutiveTxErrors() >= WIFI_TX_FAIL_LIMIT;
+}
+
 static void updateIndicators() {
     const bool gps_mute = isGpsMute();
     const bool gps_heard = _gps_sentences_seen > 0;
-    const bool wifi_lost = !_wifi_ready ||
-                           beaconManager.getConsecutiveTxErrors() >= WIFI_TX_FAIL_LIMIT;
+    const bool wifi_lost = isWifiLost();
     const bool has_fix = !gps_mute && gpsManager.getData().has_fix;
 
     LedState green;
@@ -521,6 +551,56 @@ static void updateIndicators() {
         _yellow_state = yellow;
     }
     _led_states_known = true;
+}
+
+// ================================================================================================
+// EVENT LOG
+// ================================================================================================
+
+/**
+ * Print the stored events on the serial port, oldest first.
+ */
+static void printEventLog() {
+    static EventEntry entries[EVENT_LOG_SIZE];
+    const size_t count = eventLog.read(entries, EVENT_LOG_SIZE);
+    DEBUG_INFO("Event log: boot " + String(eventLog.getBoot()) + ", " + String(count) +
+               " entries, oldest first");
+    char line[80];
+    for (size_t i = 0; i < count; i++) {
+        EventLog::format(entries[i], line, sizeof(line));
+        DEBUG_INFO(String("  ") + line);
+    }
+}
+
+/**
+ * Give the watched states to the log, every loop iteration, and write what it queued right
+ * after a frame went out, or at once when no frame is going out.
+ */
+static void updateEventLog() {
+    const uint32_t now_ms = millis();
+    const bool gps_mute = isGpsMute();
+    const GpsData& gps = gpsManager.getData();
+    eventLog.observe(EventLog::CH_FIX, gps.has_fix && !gps_mute, gps.satellites, now_ms);
+    eventLog.observe(EventLog::CH_GPS_MUTE, gps_mute, 0, now_ms);
+    eventLog.observe(EventLog::CH_WIFI_LOST, isWifiLost(),
+                     static_cast<uint16_t>(getLastBeaconTxError()), now_ms);
+    if (batteryMonitor.isAvailable()) {
+        eventLog.observe(EventLog::CH_BATTERY_LOW, batteryMonitor.isLow(),
+                         static_cast<uint16_t>(batteryMonitor.getVoltageMv()), now_ms);
+    }
+
+    const uint32_t frames = beaconManager.getFrameCount();
+    const bool frame_just_sent = frames != _event_frames_seen;
+    _event_frames_seen = frames;
+    const bool idle = frames == 0 || (now_ms - beaconManager.getLastSendTime()) >= EVENT_FLUSH_IDLE_MS;
+    if (eventLog.hasPending() && (frame_just_sent || idle)) {
+        const uint32_t start_us = micros();
+        eventLog.flush();
+        const uint32_t elapsed_us = micros() - start_us;
+        if (elapsed_us > _event_flush_max_us) {
+            _event_flush_max_us = elapsed_us;
+        }
+    }
 }
 
 void loop() {
@@ -618,6 +698,11 @@ void loop() {
     }
 
     // -------------------------------------------------------------------------------------------
+    // Event log, after the send so that a flash write follows a frame
+    // -------------------------------------------------------------------------------------------
+    updateEventLog();
+
+    // -------------------------------------------------------------------------------------------
     // Values for the status page, served by its own task
     // -------------------------------------------------------------------------------------------
     static uint32_t _last_status_json_ms = 0;
@@ -686,6 +771,11 @@ void loop() {
         if (_wifi_ready) {
             DEBUG_INFO(wifiManager.getNetworkInfo());
         }
+        DEBUG_INFO("Events: boot=" + String(eventLog.getBoot()) +
+                   " written=" + String(eventLog.getWrittenCount()) +
+                   " transitions=" + String(eventLog.getTransitionCount()) +
+                   " dropped=" + String(eventLog.getDroppedCount()) +
+                   " flushmax=" + String(_event_flush_max_us / 1000.0, 1) + " ms");
         if (_status_mutex) {
             DEBUG_INFO("Web: max=" + String(_web_max_us / 1000.0, 1) + " ms" +
                        " slow=" + String(_web_slow_count) +
