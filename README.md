@@ -2,11 +2,109 @@
 
 Balise d'Identification à distance pour UAV (DGAC), GPS Tracker
 
+## **EN DÉVELOPPEMENT, JAMAIS ÉPROUVÉE EN VOL**
+
+/!\ La balise émet une trame conforme à l'arrêté du 27 décembre 2019 sur banc et en marche à pied, mais elle n'a encore jamais volé. À utiliser en connaissance de cause.
+
 ## **ENVIRONNEMENT DE DEVELOPPEMENT**
 
 VSCode (Microsoft) et PlatformIO.
 
 Personnellement je préfèrerai utiliser VSCodium (version libre et sans télémtrie de VSCode) mais PlatformIO a une incompatibilité notoire avec VSCodium. Il semble toutefois possible de contourner le problème mais je n'ai pas encore eu le temps de me pencher sur le problème.
 
-## **DEVELOPPEMENT INITIAL EN COURS... NE PAS UTILISER POUR LE MOMENT**
-/!\ En cours de développement! Pas encore utilisable pour le moment!
+## **NOTICE D'UTILISATION**
+
+### Ce que fait la balise
+
+Signalement électronique obligatoire pour tout aéronef sans personne à bord de 800 g ou plus (arrêté du 27 décembre 2019). La balise émet sur le **canal WiFi 6**, au plus toutes les 3 secondes ou tous les 30 mètres : identifiant, position, altitude, hauteur au-dessus du point de départ, vitesse, route, position de départ.
+
+Elle émet **sans interruption** dès que sa position de départ est posée, jusqu'à ce qu'on l'éteigne. Si le GPS perd sa position, elle continue d'émettre la dernière position connue, vitesse à zéro. Une batterie faible est signalée, jamais sanctionnée par l'arrêt de l'émission.
+
+La balise compte dans la masse du drone : l'assemblage pèse de l'ordre de 50 à 60 g.
+
+### Montage
+
+![Schéma du montage](img/schema_montage.svg)
+
+| Élément | Référence | Rôle |
+|---|---|---|
+| Carte | ESP32-C3 DevKitM-1, antenne WiFi externe | Calcul et émission |
+| GPS | Beitian BN-180 (u-blox M8030) | Position, sur UART1 |
+| Cellule | Li-ion 803040, 3,7 V, 1000 mAh, avec sa carte de protection | Énergie, ~6 h 30 d'émission |
+| Chargeur | Module MCP73871 | Charge à 500 mA, surveillance de température par une NTC contre la cellule |
+| Régulateur | Module XL63020 (buck-boost) | 3,3 V stables sur toute la décharge de la cellule |
+
+Brochage de l'ESP32-C3 : GPIO0 ← TX du GPS, GPIO1 → RX du GPS, GPIO2 bouton de reset usine, GPIO3 mesure de la cellule, GPIO6 LED jaune, GPIO8 LED verte.
+
+Trois points du montage à ne pas défaire :
+
+- **Le rail 3,3 V arrive sur la broche `3V3` de la carte, jamais sur `5V`.**
+- **Antenne GPS vers le ciel**, sans rien de métallique au-dessus : la poche de la cellule est en aluminium.
+- **Boîtier sans fibre de carbone** et peinture non métallique : le carbone et les paillettes d'aluminium étouffent le GPS et l'émission.
+
+### Avant de voler
+
+1. **Brancher l'antenne WiFi avant toute mise sous tension.** Émettre sans antenne use l'étage de puissance.
+2. Vérifier que l'USB de la carte ESP32-C3 est débranché.
+3. Basculer l'interrupteur sur marche. La LED rouge s'allume, puis la verte et la jaune ensemble pendant une seconde : c'est le test des LED.
+4. Attendre que la **verte soit fixe**.
+
+**Ne pas décoller tant que la verte n'est pas fixe.** Avant, la balise n'émet pas, ou n'émet pas encore une position vivante.
+
+En pratique : la jaune clignote vite pendant la recherche des satellites, puis la verte clignote vite pendant que la position se stabilise (environ 10 secondes, une minute au plus), et passe au fixe quand la balise émet. Ciel dégagé, compter une à quelques minutes ; à l'intérieur, le GPS peut ne jamais trouver sa position.
+
+### Les LED
+
+La **verte** dit ce qui est émis, la **jaune** ce qui ne va pas. Les deux sont indépendantes.
+
+| LED | Éteinte | Clignotement lent | Clignotement rapide | Fixe | Court-court-long |
+|---|---|---|---|---|---|
+| **Verte** | N'émet pas (pas encore de position, ou WiFi perdu) | Émet la **dernière position connue**, vitesse à zéro : GPS sans position ou muet | Position trouvée, en cours de stabilisation | **Émet la position en direct** | — |
+| **Jaune** | Rien à signaler | Démarrage, en attente du GPS | Recherche des satellites | **GPS muet** (plus aucune donnée depuis 5 s) ou **WiFi perdu** | **Batterie faible**, prioritaire sur tout le reste |
+| **Rouge** | Hors tension, ou régulateur en panne | — | — | Sous tension | — |
+
+La rouge est câblée directement sur l'alimentation : elle reste allumée même si le programme est planté.
+
+Lent : une seconde allumée, une seconde éteinte. Rapide : 0,2 seconde allumée, 0,2 seconde éteinte.
+
+### Batterie
+
+- **Autonomie mesurée : 6 h 30** d'émission, de la charge complète à la coupure.
+- **Batterie faible** : la jaune passe en court-court-long quand la cellule reste 30 secondes sous 3,28 V. Il reste alors **environ 10 minutes** avant la coupure : **se poser**. La balise continue d'émettre jusqu'au bout. L'alerte cesse au-dessus de 3,43 V.
+- La coupure finale est faite par la carte de protection de la cellule. Elle se réarme au prochain branchement du chargeur.
+
+### Recharge
+
+- **Recharger interrupteur sur arrêt**, par l'USB-C du chargeur MCP73871 : environ **5 h 40** depuis une cellule vide.
+- Chargeur branché **interrupteur sur marche** : la balise est alimentée, mais la cellule ne se recharge pas.
+- Les trois LED du chargeur donnent son état : `PG` secteur présent, `STAT1` en charge, `STAT2` charge terminée.
+- La charge ne se fait qu'entre +6 et +42 °C environ (sonde contre la cellule) : hors de cette plage, elle est suspendue.
+- **Uniquement un chargeur 5 V.** Ne jamais lancer de test de charge rapide (USB PD) d'un testeur USB avec le chargeur branché : il négocie jusqu'à 20 V, et le MCP73871 n'admet pas plus de 7 V. Un module a été détruit ainsi.
+
+### USB de la carte ESP32-C3 : flashage et port série
+
+- **Jamais l'USB de la carte branché avec l'interrupteur sur marche** : le régulateur de la carte et celui de la balise se retrouveraient face à face sur le rail 3,3 V. Interrupteur sur arrêt, la carte est alimentée par son USB.
+- Flashage : `pio run -e esp32-c3 -t upload --upload-port <port>`. L'environnement `esp32-c3-telemetrie` est un outil de banc : **ne jamais voler avec**.
+- Port série à 115200 bauds. La balise y écrit son état toutes les 5 secondes.
+
+### Identifiant de la balise
+
+L'identifiant s'affiche sur le port série au démarrage, et sur la page d'état. Il compte 30 caractères : `000` (construction amateur), `MB1` (modèle), puis douze zéros et l'adresse MAC de la carte, qui le rend unique.
+
+**Déclarer cet identifiant sur AlphaTango avant de voler** : c'est ce qui rattache la balise à son propriétaire. Changer de carte change l'identifiant, à redéclarer.
+
+### Page d'état
+
+La balise ouvre un point d'accès WiFi **`BIADUD_<adresse MAC>`**, ouvert, sans mot de passe. Un téléphone qui s'y connecte lit la page d'état à l'adresse **`http://8.8.4.4/`** (le téléphone signale l'absence d'Internet : rester connecté).
+
+La page se rafraîchit toutes les 3 secondes : champs de la dernière trame émise, état du GPS, cadence d'émission, tension et charge de la cellule, temps restant, santé de la cellule, vitesse et hauteur maximales. Elle est en lecture seule. Elle montre ce que la balise prépare d'émettre ; elle ne remplace pas un récepteur pour vérifier la conformité.
+
+### Journal d'événements
+
+La balise garde en mémoire ses 64 derniers événements, coupures d'alimentation comprises : démarrage et sa cause, position trouvée et perdue, GPS muet et revenu, WiFi perdu et revenu, batterie faible. Il s'affiche sur le port série à chaque démarrage, du plus ancien au plus récent.
+
+Une coupure par l'interrupteur et une coupure par la protection de la cellule se lisent de la même façon (`reset=POWERON`) : c'est ce qui précède qui les distingue, une alerte de batterie faible par exemple.
+
+### Reset usine
+
+Maintenir le bouton appuyé pendant la mise sous tension : les réglages reviennent à leurs valeurs d'origine, identifiant compris.

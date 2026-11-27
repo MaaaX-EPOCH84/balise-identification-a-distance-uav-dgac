@@ -1,0 +1,248 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1760 780" width="1760" height="780" font-family="DejaVu Sans, Arial, sans-serif">
+<style>
+.bg{fill:#ffffff}
+.w{fill:none;stroke:#1f2328;stroke-width:2}
+.p{fill:none;stroke:#1f2328;stroke-width:3}
+.d{fill:none;stroke:#8c959f;stroke-width:1.5;stroke-dasharray:6 4}
+.dot{fill:#1f2328}
+.box{fill:#f6f8fa;stroke:#1f2328;stroke-width:2}
+.mod{fill:#fff8e1;stroke:#1f2328;stroke-width:2}
+.part{fill:#ffffff;stroke:#1f2328;stroke-width:2}
+.led{stroke:#1f2328;stroke-width:2}
+.t{font-size:13px;fill:#1f2328}
+.s{font-size:11.5px;fill:#57606a}
+.pin{font-size:12px;fill:#0550ae;font-weight:bold}
+.h{font-size:15px;font-weight:bold;fill:#1f2328}
+.title{font-size:20px;font-weight:bold;fill:#1f2328}
+.warn{font-size:12px;fill:#cf222e;font-weight:bold}
+</style>
+<rect class="bg" width="1760" height="780"/>
+<text class="title" x="30" y="38" text-anchor="start">Balise d'identification à distance — schéma du montage</text>
+<text class="s" x="30" y="60" text-anchor="start">ESP32-C3, GPS BN-180, chargeur MCP73871, régulateur XL63020, cellule Li-ion 1S. Toutes les masses sont communes.</text>
+<rect class="box" x="30" y="90" width="200" height="96" rx="6"/>
+<text class="h" x="130.0" y="112" text-anchor="middle">Entrée de charge</text>
+<text class="t" x="130" y="132" text-anchor="middle">USB-C 5 V</text>
+<text class="s" x="130" y="150" text-anchor="middle">5,1 kΩ sur CC1 et CC2</text>
+<text class="warn" x="130" y="172" text-anchor="middle">jamais de source > 5 V</text>
+<polyline class="w" points="230,115 300,115"/>
+<polyline class="w" points="230,150 300,150"/>
+<text class="pin" x="238" y="108" text-anchor="start">VBUS</text>
+<text class="pin" x="238" y="143" text-anchor="start">GND</text>
+<rect class="mod" x="300" y="85" width="300" height="215" rx="6"/>
+<text class="h" x="450.0" y="107" text-anchor="middle">Chargeur MCP73871 (module)</text>
+<text class="pin" x="308" y="132" text-anchor="start">IN</text>
+<text class="pin" x="308" y="167" text-anchor="start">GND</text>
+<text class="pin" x="592" y="132" text-anchor="end">LOAD</text>
+<text class="s" x="320" y="192" text-anchor="start">PROG1 = 2 kΩ → charge à 500 mA</text>
+<text class="s" x="320" y="208" text-anchor="start">SEL, PROG2, CE, TE : haut (d'usine)</text>
+<text class="s" x="320" y="224" text-anchor="start">fin de charge à 4,20 V</text>
+<text class="s" x="320" y="240" text-anchor="start">LED PG · STAT1 · STAT2 :</text>
+<text class="s" x="320" y="256" text-anchor="start">secteur présent · en charge · chargé</text>
+<text class="pin" x="360" y="290" text-anchor="middle">THERM</text>
+<text class="pin" x="470" y="290" text-anchor="middle">GND</text>
+<text class="pin" x="540" y="290" text-anchor="middle">BATT</text>
+<polyline class="w" points="360,300 360,330"/>
+<rect class="part" x="348" y="330" width="24" height="40"/>
+<path class="w" d="M342,376 l36,-52"/>
+<polyline class="w" points="360,370 360,395"/>
+<polyline class="w" points="360,395 360,403"/>
+<polyline class="p" points="348,403 372,403"/>
+<polyline class="p" points="353,408 367,408"/>
+<polyline class="p" points="358,413 362,413"/>
+<text class="t" x="338" y="346" text-anchor="end">NTC 10 kΩ</text>
+<text class="s" x="338" y="362" text-anchor="end">B3950</text>
+<rect class="box" x="340" y="540" width="260" height="96" rx="6"/>
+<text class="h" x="470.0" y="562" text-anchor="middle">Cellule Li-ion 803040</text>
+<text class="t" x="470" y="584" text-anchor="middle">3,7 V · 1000 mAh · ~20 g</text>
+<text class="s" x="470" y="602" text-anchor="middle">avec sa carte de protection</text>
+<text class="s" x="470" y="618" text-anchor="middle">(DW01A + 8205A)</text>
+<text class="h" x="552" y="532" text-anchor="middle">+</text>
+<text class="h" x="482" y="532" text-anchor="middle">−</text>
+<path class="d" d="M372,372 C390,450 380,500 380,540"/>
+<text class="s" x="372" y="470" text-anchor="end">film collé contre</text>
+<text class="s" x="372" y="485" text-anchor="end">la poche de la cellule</text>
+<polyline class="w" points="470,300 470,540"/>
+<polyline class="w" points="540,300 540,540"/>
+<circle class="dot" cx="540" cy="330" r="4"/>
+<circle class="dot" cx="470" cy="470" r="4"/>
+<polyline class="w" points="540,330 660,330"/>
+<circle class="dot" cx="660" cy="330" r="4"/>
+<polyline class="w" points="660,330 660,376.0"/>
+<polyline class="p" points="648,376.0 672,376.0"/>
+<polyline class="p" points="648,384.0 672,384.0"/>
+<polyline class="w" points="660,384.0 660,430"/>
+<text class="t" x="644" y="372.0" text-anchor="middle">+</text>
+<text class="t" x="676" y="385.0" text-anchor="start">10 µF</text>
+<text class="s" x="676" y="410" text-anchor="start">(≥ 4,7 µF)</text>
+<polyline class="w" points="660,430 660,470 470,470"/>
+<polyline class="w" points="660,330 780,330"/>
+<polyline class="w" points="780,330 780,357.0"/>
+<rect class="part" x="773" y="357.0" width="14" height="36"/>
+<polyline class="w" points="780,393.0 780,420"/>
+<text class="t" x="792" y="380.0" text-anchor="start">220 kΩ</text>
+<circle class="dot" cx="780" cy="440" r="4"/>
+<polyline class="w" points="780,420 780,460"/>
+<polyline class="w" points="780,460 780,487.0"/>
+<rect class="part" x="773" y="487.0" width="14" height="36"/>
+<polyline class="w" points="780,523.0 780,550"/>
+<text class="t" x="792" y="510.0" text-anchor="start">220 kΩ</text>
+<polyline class="w" points="780,550 780,558"/>
+<polyline class="p" points="768,558 792,558"/>
+<polyline class="p" points="773,563 787,563"/>
+<polyline class="p" points="778,568 782,568"/>
+<polyline class="w" points="780,440 880,440"/>
+<circle class="dot" cx="880" cy="440" r="4"/>
+<polyline class="w" points="880,440 880,481.0"/>
+<polyline class="p" points="868,481.0 892,481.0"/>
+<polyline class="p" points="868,489.0 892,489.0"/>
+<polyline class="w" points="880,489.0 880,530"/>
+<text class="t" x="896" y="490.0" text-anchor="start">100 nF</text>
+<polyline class="w" points="880,530 880,538"/>
+<polyline class="p" points="868,538 892,538"/>
+<polyline class="p" points="873,543 887,543"/>
+<polyline class="p" points="878,548 882,548"/>
+<polyline class="w" points="880,440 1270,440"/>
+<text class="s" x="760" y="620" text-anchor="start">Pont sur BATT, avant l'interrupteur : la cellule se mesure</text>
+<text class="s" x="760" y="635" text-anchor="start">aussi balise éteinte (~9,5 µA permanents).</text>
+<polyline class="w" points="600,115 650,115"/>
+<circle class="part" cx="654" cy="115" r="4"/>
+<path class="p" d="M658,113 L700,96"/>
+<circle class="part" cx="704" cy="115" r="4"/>
+<polyline class="w" points="708,115 760,115"/>
+<text class="t" x="680" y="80" text-anchor="middle">Interrupteur</text>
+<text class="s" x="680" y="140" text-anchor="middle">marche / arrêt</text>
+<rect class="mod" x="760" y="85" width="240" height="150" rx="6"/>
+<text class="h" x="880.0" y="107" text-anchor="middle">Régulateur XL63020</text>
+<text class="pin" x="768" y="132" text-anchor="start">VIN</text>
+<text class="pin" x="992" y="132" text-anchor="end">OUT</text>
+<text class="pin" x="780" y="160" text-anchor="start">EN relié à VIN</text>
+<text class="pin" x="780" y="180" text-anchor="start">PS relié à GND</text>
+<text class="s" x="780" y="200" text-anchor="start">buck-boost, sortie réglée à 3,28 V</text>
+<text class="s" x="780" y="216" text-anchor="start">(4e branche de contre-réaction)</text>
+<polyline class="w" points="880,235 880,262"/>
+<polyline class="w" points="880,262 880,270"/>
+<polyline class="p" points="868,270 892,270"/>
+<polyline class="p" points="873,275 887,275"/>
+<polyline class="p" points="878,280 882,280"/>
+<text class="pin" x="888" y="254" text-anchor="start">GND</text>
+<polyline class="w" points="1000,115 1700,115"/>
+<text class="h" x="1200" y="104" text-anchor="middle">Rail 3,3 V</text>
+<circle class="dot" cx="1040" cy="115" r="4"/>
+<circle class="dot" cx="1120" cy="115" r="4"/>
+<circle class="dot" cx="1220" cy="115" r="4"/>
+<circle class="dot" cx="1310" cy="115" r="4"/>
+<circle class="dot" cx="1390" cy="115" r="4"/>
+<circle class="dot" cx="1470" cy="115" r="4"/>
+<polyline class="w" points="1040,115 1040,153.5"/>
+<polyline class="p" points="1028,153.5 1052,153.5"/>
+<polyline class="p" points="1028,161.5 1052,161.5"/>
+<polyline class="w" points="1040,161.5 1040,200"/>
+<text class="t" x="1056" y="162.5" text-anchor="start">100 nF</text>
+<polyline class="w" points="1040,200 1040,208"/>
+<polyline class="p" points="1028,208 1052,208"/>
+<polyline class="p" points="1033,213 1047,213"/>
+<polyline class="p" points="1038,218 1042,218"/>
+<polyline class="w" points="1120,115 1120,153.5"/>
+<polyline class="p" points="1108,153.5 1132,153.5"/>
+<polyline class="p" points="1108,161.5 1132,161.5"/>
+<polyline class="w" points="1120,161.5 1120,200"/>
+<text class="t" x="1104" y="149.5" text-anchor="middle">+</text>
+<text class="t" x="1136" y="162.5" text-anchor="start">220 µF</text>
+<text class="s" x="1120" y="236" text-anchor="middle">polymère 10 V</text>
+<polyline class="w" points="1120,200 1120,208"/>
+<polyline class="p" points="1108,208 1132,208"/>
+<polyline class="p" points="1113,213 1127,213"/>
+<polyline class="p" points="1118,218 1122,218"/>
+<polyline class="w" points="1220,115 1220,134.5"/>
+<rect class="part" x="1213" y="134.5" width="14" height="36"/>
+<polyline class="w" points="1220,170.5 1220,190"/>
+<text class="t" x="1232" y="157.5" text-anchor="start">1 kΩ</text>
+<polyline class="w" points="1220,190 1220,211.0"/>
+<polygon class="led" style="fill:#e5534b" points="1211,211.0 1229,211.0 1220,227.0"/>
+<polyline class="p" points="1211,227.0 1229,227.0"/>
+<polyline class="w" points="1220,227.0 1220,250"/>
+<path class="w" d="M1232,218.0 l8,-8 M1234,224.0 l8,-8"/>
+<text class="t" x="1246" y="225.0" text-anchor="start">rouge</text>
+<polyline class="w" points="1220,250 1220,258"/>
+<polyline class="p" points="1208,258 1232,258"/>
+<polyline class="p" points="1213,263 1227,263"/>
+<polyline class="p" points="1218,268 1222,268"/>
+<text class="s" x="1220" y="292" text-anchor="middle">témoin d'alimentation,</text>
+<text class="s" x="1220" y="306" text-anchor="middle">câblé en dur</text>
+<polyline class="w" points="1390,115 1390,129.5"/>
+<rect class="part" x="1383" y="129.5" width="14" height="36"/>
+<polyline class="w" points="1390,165.5 1390,180"/>
+<text class="t" x="1402" y="152.5" text-anchor="start">1 kΩ</text>
+<polyline class="w" points="1390,180 1390,206.0"/>
+<polygon class="led" style="fill:#3fb950" points="1381,206.0 1399,206.0 1390,222.0"/>
+<polyline class="p" points="1381,222.0 1399,222.0"/>
+<polyline class="w" points="1390,222.0 1390,250"/>
+<path class="w" d="M1402,213.0 l8,-8 M1404,219.0 l8,-8"/>
+<text class="t" x="1416" y="220.0" text-anchor="start">verte</text>
+<polyline class="w" points="1390,250 1390,350"/>
+<polyline class="w" points="1470,115 1470,129.5"/>
+<rect class="part" x="1463" y="129.5" width="14" height="36"/>
+<polyline class="w" points="1470,165.5 1470,180"/>
+<text class="t" x="1482" y="152.5" text-anchor="start">1 kΩ</text>
+<polyline class="w" points="1470,180 1470,206.0"/>
+<polygon class="led" style="fill:#e3b341" points="1461,206.0 1479,206.0 1470,222.0"/>
+<polyline class="p" points="1461,222.0 1479,222.0"/>
+<polyline class="w" points="1470,222.0 1470,250"/>
+<path class="w" d="M1482,213.0 l8,-8 M1484,219.0 l8,-8"/>
+<text class="t" x="1496" y="220.0" text-anchor="start">jaune</text>
+<polyline class="w" points="1470,250 1470,350"/>
+<polyline class="w" points="1310,115 1310,350"/>
+<rect class="box" x="1270" y="350" width="270" height="290" rx="6"/>
+<text class="h" x="1405.0" y="412" text-anchor="middle">ESP32-C3 (DevKitM-1)</text>
+<text class="pin" x="1310" y="370" text-anchor="middle">3V3</text>
+<text class="pin" x="1390" y="370" text-anchor="middle">GPIO8</text>
+<text class="pin" x="1470" y="370" text-anchor="middle">GPIO6</text>
+<text class="warn" x="1310" y="385" text-anchor="middle">pas 5V</text>
+<text class="pin" x="1278" y="444" text-anchor="start">GPIO3</text>
+<text class="s" x="1278" y="458" text-anchor="start">(ADC1)</text>
+<text class="pin" x="1278" y="514" text-anchor="start">GPIO2</text>
+<text class="pin" x="1532" y="504" text-anchor="end">GPIO0</text>
+<text class="pin" x="1532" y="544" text-anchor="end">GPIO1</text>
+<text class="pin" x="1405" y="632" text-anchor="middle">GND</text>
+<text class="s" x="1405" y="575" text-anchor="middle">USB-C de la carte :</text>
+<text class="s" x="1405" y="590" text-anchor="middle">flashage et port série</text>
+<text class="s" x="1405" y="612" text-anchor="middle">verte et jaune actives au niveau bas</text>
+<polyline class="w" points="1405,640 1405,665"/>
+<polyline class="w" points="1405,665 1405,673"/>
+<polyline class="p" points="1393,673 1417,673"/>
+<polyline class="p" points="1398,678 1412,678"/>
+<polyline class="p" points="1403,683 1407,683"/>
+<polyline class="w" points="1270,510 1200,510"/>
+<circle class="part" cx="1196" cy="510" r="4"/>
+<circle class="part" cx="1156" cy="510" r="4"/>
+<path class="p" d="M1150,498 L1202,498 M1176,498 L1176,488"/>
+<polyline class="w" points="1152,510 1110,510 1110,540"/>
+<polyline class="w" points="1110,540 1110,548"/>
+<polyline class="p" points="1098,548 1122,548"/>
+<polyline class="p" points="1103,553 1117,553"/>
+<polyline class="p" points="1108,558 1112,558"/>
+<text class="s" x="1176" y="466" text-anchor="middle">reset usine</text>
+<text class="s" x="1176" y="480" text-anchor="middle">(tenu au démarrage)</text>
+<polyline class="w" points="1540,620 1570,620 1570,680"/>
+<path class="p" d="M1556,680 L1570,710 L1584,680 Z"/>
+<text class="t" x="1595" y="690" text-anchor="start">antenne WiFi externe</text>
+<text class="s" x="1595" y="706" text-anchor="start">branchée avant</text>
+<text class="s" x="1595" y="720" text-anchor="start">la mise sous tension</text>
+<rect class="box" x="1580" y="420" width="140" height="190" rx="6"/>
+<text class="h" x="1650.0" y="482" text-anchor="middle">GPS BN-180</text>
+<text class="pin" x="1712" y="440" text-anchor="end">4 VCC</text>
+<text class="s" x="1650" y="458" text-anchor="middle">antenne vers le ciel</text>
+<text class="pin" x="1588" y="504" text-anchor="start">2 TX</text>
+<text class="pin" x="1588" y="544" text-anchor="start">3 RX</text>
+<text class="pin" x="1650" y="602" text-anchor="middle">1 GND</text>
+<polyline class="w" points="1700,115 1700,420"/>
+<polyline class="w" points="1540,500 1580,500"/>
+<polyline class="w" points="1540,540 1580,540"/>
+<path class="w" d="M1555,496 l-10,4 l10,4"/>
+<path class="w" d="M1565,536 l10,4 l-10,4"/>
+<polyline class="w" points="1650,610 1650,630"/>
+<polyline class="w" points="1650,630 1650,638"/>
+<polyline class="p" points="1638,638 1662,638"/>
+<polyline class="p" points="1643,643 1657,643"/>
+<polyline class="p" points="1648,648 1652,648"/>
+</svg>
