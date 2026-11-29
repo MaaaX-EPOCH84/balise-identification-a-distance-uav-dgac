@@ -245,6 +245,14 @@ public:
     String getRequestPath() const;
 
     /**
+     * Get the Host header of the current request: the name the client asked for, which a
+     * captive portal probe sets to its own server
+     *
+     * @return Host header, empty if absent
+     */
+    String getRequestHost() const;
+
+    /**
      * Check if current request is GET
      * 
      * @return true if GET request

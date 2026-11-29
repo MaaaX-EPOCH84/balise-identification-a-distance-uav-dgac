@@ -1,6 +1,6 @@
 // ************************************************************************************************
 // * BALISE D'IDENTIFICATION A DISTANCE POUR UAV (DGAC)                                           *
-// ***********************************************************************************************
+// ************************************************************************************************
 // * Author:     Maxime MARCONATO (maxime@maaax.com, aka MaaaX^^, aka EPOCH84)
 // * Repository: https://github.com/EPOCH84/Balise_Identification_A_Distance_UAV_DGAC
 // * Based on:
@@ -28,57 +28,21 @@
 DnsServerManager dnsServer;
 
 // ================================================================================================
-// CONSTRUCTOR / DESTRUCTOR
+// START / STOP
 // ================================================================================================
 
-DnsServerManager::DnsServerManager() {
-    _initialized = false;
-    _running = false;
-    _port = DNS_SERVER_PORT;
-    _redirect_ip = IPAddress(8, 8, 4, 4); // Default redirect to Google DNS (for captive portal)
-    _request_count = 0;
-    _response_count = 0;
-}
-
-DnsServerManager::~DnsServerManager() {
+bool DnsServerManager::start(const IPAddress& ip, uint16_t port) {
     stop();
-}
-
-// ================================================================================================
-// INITIALIZATION
-// ================================================================================================
-
-void DnsServerManager::begin(uint16_t port) {
-    _port = port;
-    initializeDnsServer();
-    _initialized = true;
-}
-
-void DnsServerManager::initializeDnsServer() {
-    // DNS server initialization is handled by the library
-    // We just need to create the instance with the port
-    // Note: The actual initialization happens in start()
-}
-
-void DnsServerManager::start(const IPAddress& redirect_ip) {
-    if (!_initialized) {
-        begin();
+    for (int i = 0; i < 4; i++) {
+        _ip[i] = ip[i];
     }
-    
-    if (_running) {
-        stop();
-    }
-    
-    _redirect_ip = redirect_ip;
-    
-    // Start DNS server on the configured port
-    _dns_server.start(_port, "*", _redirect_ip);
-    _running = true;
+    _running = _udp.begin(port) == 1;
+    return _running;
 }
 
 void DnsServerManager::stop() {
     if (_running) {
-        _dns_server.stop();
+        _udp.stop();
         _running = false;
     }
 }
@@ -88,65 +52,35 @@ void DnsServerManager::stop() {
 // ================================================================================================
 
 void DnsServerManager::handleRequests() {
-    if (_running) {
-        _dns_server.processNextRequest();
-        _request_count++;
+    if (!_running) {
+        return;
     }
-}
-
-// ================================================================================================
-// CONFIGURATION
-// ================================================================================================
-
-void DnsServerManager::setRedirectIP(const IPAddress& ip) {
-    _redirect_ip = ip;
-    
-    // If server is running, restart it with new IP
-    if (_running) {
-        stop();
-        start(_redirect_ip);
+    for (int n = 0; n < DNS_MAX_PER_CALL; n++) {
+        const int size = _udp.parsePacket();
+        if (size <= 0) {
+            return;
+        }
+        // An oversized datagram is not read: the next parsePacket() discards what is left
+        if (size > DNS_MAX_MESSAGE) {
+            _dropped = _dropped + 1;
+            continue;
+        }
+        const int read = _udp.read(_query, size);
+        size_t reply_len = 0;
+        const DnsReplyKind kind = read == size
+            ? buildDnsReply(_query, static_cast<size_t>(read), _ip, _reply, sizeof(_reply), &reply_len)
+            : DnsReplyKind::DROPPED;
+        if (kind == DnsReplyKind::DROPPED) {
+            _dropped = _dropped + 1;
+            continue;
+        }
+        _udp.beginPacket(_udp.remoteIP(), _udp.remotePort());
+        _udp.write(_reply, reply_len);
+        _udp.endPacket();
+        if (kind == DnsReplyKind::ADDRESS) {
+            _answered = _answered + 1;
+        } else {
+            _empty = _empty + 1;
+        }
     }
-}
-
-void DnsServerManager::addRedirectDomain(const String& domain) {
-    // Note: The standard DNSServer library redirects all requests
-    // This function is for future expansion if we need selective redirection
-    // For now, all domains are redirected to the configured IP
-}
-
-void DnsServerManager::removeRedirectDomain(const String& domain) {
-    // For future use
-}
-
-void DnsServerManager::clearRedirectDomains() {
-    // For future use
-}
-
-// ================================================================================================
-// STATISTICS
-// ================================================================================================
-
-void DnsServerManager::resetStats() {
-    _request_count = 0;
-    _response_count = 0;
-}
-
-// ================================================================================================
-// UTILITY FUNCTIONS
-// ================================================================================================
-
-uint32_t DnsServerManager::generateRandomTTL() const {
-    // Generate a random TTL between 1 and 3600 seconds
-    // This helps with DNS caching
-    return random(1, 3600);
-}
-
-// ================================================================================================
-// INTERNAL HELPER FUNCTIONS
-// ================================================================================================
-
-bool DnsServerManager::shouldRedirectDomain(const String& domain) const {
-    // For captive portal, we want to redirect all domains
-    // This allows the device to capture all DNS requests
-    return true;
 }

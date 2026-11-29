@@ -37,6 +37,7 @@
 #include "hardware/battery_gauge.h"
 #include "network/wifi_manager.h"
 #include "network/web_server.h"
+#include "network/dns_server.h"
 #include "network/status_page.h"
 #include "utils/debug_utils.h"
 #include "utils/string_utils.h"
@@ -119,8 +120,16 @@ static char _status_body[STATUS_JSON_SIZE];    // JSON members after "age" and t
 static volatile uint32_t _status_last_send_ms = 0;
 static volatile bool _status_has_frame = false;
 
+// Captive portal: the DNS answers every name with the beacon's address, and any path the
+// server does not know, the phones' connectivity probes included, is redirected to the status
+// page. The probes never get the answer they expect, so the phone always reports a portal and
+// keeps its mobile data for the rest (decision of 29 November 2026).
+static char _portal_url[24];                     // "http://<AP address>/", set once at start
+static volatile uint32_t _portal_redirects = 0;
+
 static void handleStatusPage();
 static void handleStatusJson();
+static void handlePortalRedirect();
 static void refreshStatusJson();
 static void webTask(void* parameters);
 
@@ -257,8 +266,6 @@ void setup() {
     // (see biadud_platform.cpp:sendBeaconFrame), so WiFi must stay active at all times.
     // The AP is visible and open so that a phone can join it; the password, when set,
     // protects the configuration pages, not the connection.
-    // TODO Phase 2: config UI (web server + captive portal DNS) — code exists in
-    // network/web_server.h and network/dns_server.h, just not wired up yet.
     DEBUG_INFO("Initializing WiFi (beacon mode)...");
     wifiManager.begin();
 
@@ -299,15 +306,25 @@ void setup() {
         if (_status_mutex) {
             refreshStatusJson();
         }
+        snprintf(_portal_url, sizeof(_portal_url), "http://%s/",
+                 wifiManager.getLocalIPString().c_str());
         webServer.begin(80);
         webServer.onRoot(handleStatusPage);
         webServer.onStatus(handleStatusJson);
+        webServer.onNotFound(handlePortalRedirect);
         webServer.start();
+        // Served by the web task, like the pages
+        if (dnsServer.start(wifiManager.getLocalIP())) {
+            DEBUG_INFO("Captive portal DNS on " + wifiManager.getLocalIPString());
+        } else {
+            DEBUG_ERROR("Captive portal DNS not started");
+        }
         if (_status_mutex &&
             xTaskCreate(webTask, "web", WEB_TASK_STACK, nullptr, WEB_TASK_PRIORITY, nullptr) == pdPASS) {
             DEBUG_INFO("Status page on http://" + wifiManager.getLocalIPString() + "/");
         } else {
             webServer.stop();
+            dnsServer.stop();
             DEBUG_ERROR("Status page not started: no task");
         }
     }
@@ -369,6 +386,18 @@ static void appendf(char* buffer, size_t size, size_t* n, const char* format, ..
 
 static void handleStatusPage() {
     webServer.send_P(200, PSTR("text/html; charset=utf-8"), STATUS_PAGE_HTML);
+}
+
+/**
+ * Any unknown path, on any host: a redirection to the status page. Android asks for
+ * /generate_204, iOS for /hotspot-detect.html, Windows for /connecttest.txt or /redirect; none
+ * gets the answer meaning "Internet here", so each opens its portal window on the page.
+ */
+static void handlePortalRedirect() {
+    _portal_redirects = _portal_redirects + 1;
+    DEBUG_INFO("Portal: " + webServer.getRequestHost() + webServer.getRequestURI() + " -> " +
+               _portal_url);
+    webServer.sendRedirect(_portal_url);
 }
 
 /**
@@ -487,6 +516,7 @@ static void webTask(void* parameters) {
     (void)parameters;
     for (;;) {
         const uint32_t start_us = micros();
+        dnsServer.handleRequests();
         webServer.handleClient();
         const uint32_t elapsed_us = micros() - start_us;
         if (elapsed_us > _web_max_us) {
@@ -836,7 +866,11 @@ void loop() {
         if (_status_mutex) {
             DEBUG_INFO("Web: max=" + String(_web_max_us / 1000.0, 1) + " ms" +
                        " slow=" + String(_web_slow_count) +
-                       " status=" + String(_web_status_count));
+                       " status=" + String(_web_status_count) +
+                       " redirects=" + String(_portal_redirects) +
+                       " dns=" + String(dnsServer.getAnsweredCount()) +
+                       "/" + String(dnsServer.getEmptyCount()) +
+                       "/" + String(dnsServer.getDroppedCount()));
             // Written by this task only: read without the lock. Compared with the bench
             // receiver to check that the page shows what was sent.
             DEBUG_INFO(String("Status JSON: {") + _status_body);

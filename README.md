@@ -100,7 +100,9 @@ L'identifiant s'affiche sur le port série au démarrage, et sur la page d'état
 
 ### Page d'état
 
-La balise ouvre un point d'accès WiFi **`BIADUD_<adresse MAC>`**, ouvert, sans mot de passe. Un téléphone qui s'y connecte lit la page d'état à l'adresse **`http://8.8.4.4/`** (le téléphone signale l'absence d'Internet : rester connecté).
+La balise ouvre un point d'accès WiFi **`BIADUD_<adresse MAC>`**, ouvert, sans mot de passe. C'est un portail captif : à la connexion, le téléphone propose de se connecter au réseau, et accepter ouvre la page d'état, sans adresse à saisir. La page reste aussi joignable à l'adresse **`http://8.8.4.4/`**, depuis n'importe quel navigateur.
+
+Le téléphone sait que la balise n'a pas Internet et garde ses données mobiles pour le reste. Sur iPhone, fermer la fenêtre du portail par « Annuler » déconnecte de la balise : la laisser ouverte pour suivre la page. Éprouvé sur Android ; sur iPhone et Windows : non éprouvé.
 
 La page se rafraîchit toutes les 3 secondes : champs de la dernière trame émise, état du GPS, cadence d'émission, tension et charge de la cellule, temps restant, santé de la cellule, vitesse et hauteur maximales. Elle est en lecture seule. Elle montre ce que la balise prépare d'émettre ; elle ne remplace pas un récepteur pour vérifier la conformité.
 

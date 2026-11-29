@@ -60,9 +60,7 @@
 
     // Web Server definitions
     #include <WebServer.h>
-    #include <DNSServer.h>
     #define WEBSERVER_CLASS       WebServer
-    #define DNS_SERVER_CLASS      DNSServer
 
     // EEPROM
     #include <EEPROM.h>
@@ -110,9 +108,7 @@
     #define WIFI_CLASS            WiFi
 
     #include <WebServer.h>
-    #include <DNSServer.h>
     #define WEBSERVER_CLASS       WebServer
-    #define DNS_SERVER_CLASS      DNSServer
 
     #include <EEPROM.h>
     #include <LittleFS.h>
@@ -152,9 +148,7 @@
     #define WIFI_CLASS            WiFi
 
     #include <WebServer.h>
-    #include <DNSServer.h>
     #define WEBSERVER_CLASS       WebServer
-    #define DNS_SERVER_CLASS      DNSServer
 
     #include <EEPROM.h>
     #include <LittleFS.h>
@@ -197,9 +191,7 @@
     #define WIFI_CLASS            ESP8266WiFi
 
     #include <ESP8266WebServer.h>
-    #include <DNSServer.h>
     #define WEBSERVER_CLASS       ESP8266WebServer
-    #define DNS_SERVER_CLASS      DNSServer
 
     #include <EEPROM.h>
     #include <LittleFS.h>

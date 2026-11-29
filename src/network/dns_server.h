@@ -26,197 +26,61 @@
 #define DNS_SERVER_H
 
 #include <Arduino.h>
+#include <WiFiUdp.h>
 #include "../core/biadud_platform.h"
+#include "dns_reply.h"
 
 // ================================================================================================
 // DNS SERVER CLASS
-// Implements a simple DNS server for captive portal functionality
+// Captive portal: every name resolves to the beacon, so a phone's connectivity probe reaches
+// its web server. The core's DNSServer is not used: its decoder bounds nothing, and the access
+// point is open to anyone in range (see dns_reply.h for what is checked).
 // ================================================================================================
+
+// Datagrams handled per call, so a burst at association drains without holding the task
+#define DNS_MAX_PER_CALL        4
 
 class DnsServerManager
 {
 public:
-    // -------------------------------------------------------------------------------------------
-    // CONSTRUCTOR / DESTRUCTOR
-    // -------------------------------------------------------------------------------------------
-    
-    DnsServerManager();
-    ~DnsServerManager();
-
-    // -------------------------------------------------------------------------------------------
-    // INITIALIZATION
-    // -------------------------------------------------------------------------------------------
-
     /**
-     * Initialize DNS server
-     * 
-     * @param port Port to listen on (default: 53)
+     * Start answering on the DNS port
+     *
+     * @param ip Address every name resolves to: the access point's own
+     * @return true if the port could be opened
      */
-    void begin(uint16_t port = DNS_SERVER_PORT);
+    bool start(const IPAddress& ip, uint16_t port = DNS_SERVER_PORT);
 
     /**
-     * Start DNS server
-     * 
-     * @param redirect_ip IP address to redirect all DNS requests to (typically the device's own IP)
-     */
-    void start(const IPAddress& redirect_ip = IPAddress(8, 8, 4, 4));
-
-    /**
-     * Stop DNS server
+     * Stop answering and close the port
      */
     void stop();
 
-    // -------------------------------------------------------------------------------------------
-    // REQUEST HANDLING
-    // -------------------------------------------------------------------------------------------
-
     /**
-     * Process incoming DNS requests
-     * Call this in loop()
+     * Answer the pending queries. Call it from a single task.
      */
     void handleRequests();
 
-    // -------------------------------------------------------------------------------------------
-    // CONFIGURATION
-    // -------------------------------------------------------------------------------------------
-
-    /**
-     * Set the IP address to redirect all DNS requests to
-     * 
-     * @param ip IP address to redirect to
-     */
-    void setRedirectIP(const IPAddress& ip);
-
-    /**
-     * Get the current redirect IP
-     * 
-     * @return Current redirect IP
-     */
-    IPAddress getRedirectIP() const { return _redirect_ip; }
-
-    /**
-     * Add a domain name to redirect
-     * 
-     * @param domain Domain name to redirect
-     */
-    void addRedirectDomain(const String& domain);
-
-    /**
-     * Remove a domain name from redirection
-     * 
-     * @param domain Domain name to remove
-     */
-    void removeRedirectDomain(const String& domain);
-
-    /**
-     * Clear all custom redirect domains
-     */
-    void clearRedirectDomains();
-
-    // -------------------------------------------------------------------------------------------
-    // STATUS CHECKS
-    // -------------------------------------------------------------------------------------------
-
-    /**
-     * Check if DNS server is running
-     * 
-     * @return true if DNS server is running
-     */
     bool isRunning() const { return _running; }
 
-    /**
-     * Check if DNS server has been initialized
-     * 
-     * @return true if initialized
-     */
-    bool isInitialized() const { return _initialized; }
-
-    // -------------------------------------------------------------------------------------------
-    // STATISTICS
-    // -------------------------------------------------------------------------------------------
-
-    /**
-     * Get number of DNS requests processed
-     * 
-     * @return Number of requests
-     */
-    uint32_t getRequestCount() const { return _request_count; }
-
-    /**
-     * Get number of successful responses sent
-     * 
-     * @return Number of successful responses
-     */
-    uint32_t getResponseCount() const { return _response_count; }
-
-    /**
-     * Reset statistics
-     */
-    void resetStats();
-
-    // -------------------------------------------------------------------------------------------
-    // UTILITY FUNCTIONS
-    // -------------------------------------------------------------------------------------------
-
-    /**
-     * Generate a random TTL (Time To Live) value for DNS responses
-     * 
-     * @return Random TTL value in seconds
-     */
-    uint32_t generateRandomTTL() const;
+    // Counters, written by the serving task only and read anywhere
+    uint32_t getAnsweredCount() const { return _answered; }    // Type A, with the address
+    uint32_t getEmptyCount() const { return _empty; }          // Other types, no record
+    uint32_t getDroppedCount() const { return _dropped; }      // Malformed or not a query
 
 private:
-    // -------------------------------------------------------------------------------------------
-    // INTERNAL STATE
-    // -------------------------------------------------------------------------------------------
-
-    bool _initialized = false;
+    WiFiUDP _udp;
     bool _running = false;
-    uint16_t _port = DNS_SERVER_PORT;
-    
-    IPAddress _redirect_ip;
-    
-    uint32_t _request_count = 0;
-    uint32_t _response_count = 0;
-    
-    // Server instance (platform-specific)
-    DNS_SERVER_CLASS _dns_server;
+    uint8_t _ip[4] = {0, 0, 0, 0};
+    uint8_t _query[DNS_MAX_MESSAGE];
+    uint8_t _reply[DNS_MAX_MESSAGE];
 
-    // -------------------------------------------------------------------------------------------
-    // INTERNAL HELPER FUNCTIONS
-    // -------------------------------------------------------------------------------------------
-
-    /**
-     * Initialize DNS server internals
-     */
-    void initializeDnsServer();
-
-    /**
-     * Process a DNS request
-     * 
-     * @return true if request was processed successfully
-     */
-    bool processDnsRequest();
-
-    /**
-     * Send a DNS response
-     * 
-     * @param request_id Request ID from the DNS query
-     * @param query Query details
-     * @return true if response was sent successfully
-     */
-    bool sendDnsResponse(uint16_t request_id, const uint8_t* query);
-
-    /**
-     * Check if a domain should be redirected
-     * 
-     * @param domain Domain name to check
-     * @return true if domain should be redirected
-     */
-    bool shouldRedirectDomain(const String& domain) const;
+    volatile uint32_t _answered = 0;
+    volatile uint32_t _empty = 0;
+    volatile uint32_t _dropped = 0;
 };
 
 // Global instance
-// extern DnsServerManager dnsServer;
+extern DnsServerManager dnsServer;
 
 #endif // #ifndef DNS_SERVER_H

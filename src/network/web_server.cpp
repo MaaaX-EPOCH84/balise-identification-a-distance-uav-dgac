@@ -191,6 +191,8 @@ void WebServerManager::sendOk(const String& content_type, const String& content)
 }
 
 void WebServerManager::sendRedirect(const String& url) {
+    // Never cached: a phone must ask again at each association to find the portal
+    getServer(_server_ptr).sendHeader("Cache-Control", "no-store");
     getServer(_server_ptr).sendHeader("Location", url);
     getServer(_server_ptr).send(302, "text/plain", "Redirecting...");
 }
@@ -219,6 +221,10 @@ String WebServerManager::getRequestURI() const {
 
 String WebServerManager::getRequestPath() const {
     return getServer(_server_ptr).uri();
+}
+
+String WebServerManager::getRequestHost() const {
+    return getServer(_server_ptr).hostHeader();
 }
 
 bool WebServerManager::isGetRequest() const {
