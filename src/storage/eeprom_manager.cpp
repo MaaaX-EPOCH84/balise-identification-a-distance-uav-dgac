@@ -27,7 +27,7 @@
 
 // Global instances
 EepromManager eepromManager;
-Preferences g_preferences;
+BeaconSettings g_preferences;
 
 // ================================================================================================
 // CONSTRUCTOR / DESTRUCTOR
@@ -36,7 +36,6 @@ Preferences g_preferences;
 EepromManager::EepromManager() {
     // Initialize with factory defaults
     copyPreferences(_preferences, _factory_defaults);
-    copyPreferences(_factory_defaults, _factory_defaults);
     _valid = false;
     _eeprom_initialized = false;
 }
@@ -106,21 +105,14 @@ void EepromManager::resetToFactory() {
     _valid = true;
 }
 
-bool EepromManager::checkFactoryReset() {
-    // Check if factory reset pin is active
+bool EepromManager::isFactoryResetPressed() {
     #ifdef PIN_FACTORY_RESET
-        // Initialize pin as input with pullup
+        // The button pulls the pin to ground
         pinMode(PIN_FACTORY_RESET, INPUT_PULLUP);
-        
-        // If pin is LOW (button pressed), perform factory reset
-        if (digitalRead(PIN_FACTORY_RESET) == LOW) {
-            resetToFactory();
-            save();
-            return true;
-        }
+        return digitalRead(PIN_FACTORY_RESET) == LOW;
+    #else
+        return false;
     #endif
-    
-    return false;
 }
 
 // ================================================================================================
@@ -199,7 +191,7 @@ String EepromManager::generateSsidFromMac() {
 // INTERNAL FUNCTIONS
 // ================================================================================================
 
-void EepromManager::copyPreferences(Preferences& dest, const Preferences& src) {
+void EepromManager::copyPreferences(BeaconSettings& dest, const BeaconSettings& src) {
     // Simple byte-by-byte copy
-    memcpy(&dest, &src, sizeof(Preferences));
+    memcpy(&dest, &src, sizeof(BeaconSettings));
 }

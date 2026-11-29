@@ -6,7 +6,7 @@ Statut : ⬜ à faire · 🔶 en cours · ✅ fait · ❌ annulé
 |---|---|---|---|---|
 | 1 | E1 | Cœur minimal | GPS + trame balise DGAC, validation sur USB | ✅ |
 | 2 | E5 | Assemblage matériel | Alimentation, signalisation, antenne et boîtier | 🔶 |
-| 3 | E6 | Signalisation, énergie et conformité de l'émission | Mesure de batterie et alerte, conformité de l'émission, côté firmware | 🔶 |
+| 3 | E6 | Signalisation, énergie et conformité de l'émission | Mesure de batterie et alerte, conformité de l'émission, côté firmware | ✅ |
 | 4 | E2 | Portail de configuration | Serveur web et DNS captif dans `main.cpp` (Phase 2) | 🔶 |
 | 5 | E3 | Conformité réglementaire WiFi | Pays et puissance via `esp_wifi_set_country()` | ⬜ |
 | 6 | E4 | Extension multi-cibles | Environnements `esp32`, `esp32-s3`, `esp8266` | ⬜ |
@@ -250,7 +250,21 @@ Annulé plutôt que supprimé, pour garder la trace du découpage initial et de 
 - Test sur PC : 324 vérifications sous ASan/UBSan (encodage, coalescence, conservation et ordre après redémarrage, anneau plein sur 5 démarrages, débordement de la file compté, deux écritures par événement).
 - Sur matériel, build de vol, 26 novembre : 67 resets USB → « boot 70, 64 entrées », démarrages 7 à 70 consécutifs ; retrouvés après redémarrage `GPS_MUTE`/`GPS_BACK` (GPS débranché 27 s), `BOOT reset=POWERON chip=0x01` (USB débranché), `FIX_LOST` sous blindage puis reprise écrite 10 s pile après la perte ; 4 écritures pendant l'émission : `flushmax` 3,4 ms, `maxgap` 2 902 ms, `over` 0.
 - Non éprouvé : coupure par la protection de la cellule en fin de décharge (même cause attendue, `POWERON`) ; événements WiFi perdu et batterie faible sur matériel (logique couverte par le test PC).
-3.12 🔶 [P28] Écrire la notice d'utilisation dans le `README` : table des LED (verte = ce qui est émis, jaune = ce qui ne va pas, rouge = alimentation), règle « ne pas décoller tant que la verte n'est pas fixe » (conséquence de `P25`), précautions USB, interrupteur et charge, lecture de l'identifiant au démarrage sur le port série. Fait quand la notice est commitée et que chaque état de LED qu'elle décrit a été observé sur matériel
+3.12 ✅ [P28] Écrire la notice d'utilisation dans le `README` : table des LED (verte = ce qui est émis, jaune = ce qui ne va pas, rouge = alimentation), règle « ne pas décoller tant que la verte n'est pas fixe » (conséquence de `P25`), précautions USB, interrupteur et charge, lecture de l'identifiant au démarrage sur le port série. Fait quand la notice est commitée et que chaque état de LED qu'elle décrit a été observé sur matériel — **fait le 29 novembre 2026.**
+
+**Décisions des 26 au 29 novembre 2026** (questions de `_go`) :
+1. **Bandeau** « NE PAS UTILISER » gardé, reformulé : en développement, jamais éprouvée en vol.
+2. **Schéma complet du montage**, demandé par l'utilisateur, en image SVG (`img/schema_montage.svg`) plutôt qu'en texte. Écarté : un guide d'assemblage pas à pas.
+3. **Sections ajoutées** : page d'état, journal d'événements, déclaration de l'identifiant sur AlphaTango.
+4. **USB de la carte avec l'interrupteur sur marche** : déconseillé, sans protection matérielle — pas de consommation en plus, et un bouchon ferme cet USB dans le boîtier. La notice donne trois pistes pour qui voudrait s'en protéger : diode idéale (LM66100 ou MOSFET P), Schottky en série, XL63020 à 5 V vers la broche `5V`.
+5. **Reset usine par appui de 3 s** (demande de l'utilisateur) : verte et jaune en alternance rapide pendant l'appui, les deux fixes une seconde une fois fait, annulé si relâché avant.
+
+**Défaut trouvé par l'essai du reset usine et corrigé ici** : la structure des réglages s'appelait `Preferences`, comme la classe NVS d'Arduino incluse depuis `P30`. Les deux constructeurs partageaient leur symbole, l'éditeur de liens gardait celui d'Arduino (vérifié par `nm`) : violation d'ODR, valeurs par défaut jamais appliquées, réglages d'usine vides et point d'accès en `192.168.4.1`. Renommée `BeaconSettings`.
+
+**Attestation** :
+- États de LED vus sur matériel : verte éteinte, clignotement rapide, lent et fixe ; jaune clignotement lent, rapide, fixe (GPS muet, `P14`) ; batterie faible (`P16`) ; **WiFi perdu le 28 novembre** (patch de banc jamais commité, radio refusée 60 s : verte éteinte et jaune fixe vues, `WIFI_LOST`/`WIFI_BACK` au journal, émission reprise).
+- Reset usine, 29 novembre : appui court → `Factory reset cancelled`, réglages intacts ; appui long → valeurs d'usine complètes (`BIADUD01`, `8.8.4.4`, 9600), identifiant inchangé, point d'accès en `8.8.4.4` ; LED vues conformes par l'utilisateur. Démarrage normal bouton tenu : GPIO2, lue au démarrage pour le mode de boot, ne gêne pas.
+- Non éprouvé : le rendu du `README` et du SVG sur GitHub.
 
 ## Étape 4 — Portail de configuration (Phase 2)  [E2]
 

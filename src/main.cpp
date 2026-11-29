@@ -74,6 +74,12 @@
 #define WIFI_TX_FAIL_LIMIT       3
 #define LED_TEST_MS              1000
 
+// Factory reset: the button must be held this long at boot, while the green and yellow LEDs
+// blink fast in turn. Released earlier, nothing is reset. Once done, both stay lit a moment.
+#define FACTORY_RESET_HOLD_MS    3000
+#define FACTORY_RESET_BLINK_MS   50
+#define FACTORY_RESET_DONE_MS    1000
+
 // Event log: its flash writes are made right after a frame went out, so that a write stalling
 // the processor cannot delay the next one. When no frame has gone out for this long, nothing
 // is being sent and the writes go at once.
@@ -139,6 +145,7 @@ static uint32_t _event_flush_max_us = 0;
 
 static void printEventLog();
 static void updateEventLog();
+static bool confirmFactoryReset();
 
 // ================================================================================================
 // SETUP
@@ -155,13 +162,22 @@ void setup() {
     DEBUG_INFO("==============================================");
     
     // -------------------------------------------------------------------------------------------
+    // Initialize LED, first: the factory reset below shows its progress on them
+    // -------------------------------------------------------------------------------------------
+    DEBUG_INFO("Initializing LED...");
+    // This board wires the LED active low: anode to 3V3, cathode to the pin.
+    ledManager.begin(PIN_LED, false);
+    // Warning LED, same wiring
+    ledWarning.begin(PIN_LED_WARNING, false);
+
+    // -------------------------------------------------------------------------------------------
     // Initialize EEPROM and load preferences
     // -------------------------------------------------------------------------------------------
     DEBUG_INFO("Initializing EEPROM...");
     eepromManager.begin(EEPROM_SIZE);
     
-    // Check for factory reset pin
-    bool factory_reset = eepromManager.checkFactoryReset();
+    // Factory reset, only when the button is held long enough
+    bool factory_reset = confirmFactoryReset();
     if (factory_reset) {
         DEBUG_INFO("Factory reset requested via pin!");
     }
@@ -176,7 +192,7 @@ void setup() {
         String default_uav_id = EepromManager::generateUavIdFromMac();
         String default_ssid = EepromManager::generateSsidFromMac();
         
-        Preferences& prefs = eepromManager.get();
+        BeaconSettings& prefs = eepromManager.get();
         strncpy(prefs.uav_id, default_uav_id.c_str(), UAV_ID_LENGTH);
         strncpy(prefs.ssid, default_ssid.c_str(), sizeof(prefs.ssid) - 1);
         
@@ -187,15 +203,6 @@ void setup() {
     DEBUG_INFO("Current Preferences:");
     eepromManager.print();
     
-    // -------------------------------------------------------------------------------------------
-    // Initialize LED
-    // -------------------------------------------------------------------------------------------
-    DEBUG_INFO("Initializing LED...");
-    // This board wires the LED active low: anode to 3V3, cathode to the pin.
-    ledManager.begin(PIN_LED, false);
-    // Warning LED, same wiring
-    ledWarning.begin(PIN_LED_WARNING, false);
-
     // Lamp test: both LEDs on for a second, which also shows a LED with a bad contact. The red
     // power LED is wired to the rail and needs no test.
     ledManager.setState(LedState::LED_ON);
@@ -256,7 +263,7 @@ void setup() {
     wifiManager.begin();
 
     // Get preferences
-    Preferences& prefs = eepromManager.get();
+    BeaconSettings& prefs = eepromManager.get();
 
     String ssid = String(prefs.ssid[0] ? prefs.ssid : WIFI_SSID_PREFIX);
 
@@ -551,6 +558,56 @@ static void updateIndicators() {
         _yellow_state = yellow;
     }
     _led_states_known = true;
+}
+
+// ================================================================================================
+// FACTORY RESET
+// ================================================================================================
+
+/**
+ * Wait, at boot, for the factory reset button to be held FACTORY_RESET_HOLD_MS. Meanwhile the
+ * green and yellow LEDs blink fast in turn, a pattern used nowhere else; released earlier,
+ * nothing is reset. Once confirmed, both stay lit FACTORY_RESET_DONE_MS. The LEDs must be
+ * started.
+ *
+ * @return true when the reset is confirmed
+ */
+static bool confirmFactoryReset() {
+    if (!eepromManager.isFactoryResetPressed()) {
+        return false;
+    }
+    DEBUG_INFO("Factory reset button held, release within 3 s to cancel");
+    const uint32_t start_ms = millis();
+    bool green_turn = true;
+    uint8_t released_reads = 0;
+    for (;;) {
+        // Released only when read so twice in a row: a bouncing contact must not cancel
+        if (eepromManager.isFactoryResetPressed()) {
+            released_reads = 0;
+        } else if (++released_reads >= 2) {
+            ledManager.off();
+            ledWarning.off();
+            DEBUG_INFO("Factory reset cancelled");
+            return false;
+        }
+        if (millis() - start_ms >= FACTORY_RESET_HOLD_MS) {
+            ledManager.on();
+            ledWarning.on();
+            delay(FACTORY_RESET_DONE_MS);
+            ledManager.off();
+            ledWarning.off();
+            return true;
+        }
+        if (green_turn) {
+            ledManager.on();
+            ledWarning.off();
+        } else {
+            ledManager.off();
+            ledWarning.on();
+        }
+        green_turn = !green_turn;
+        delay(FACTORY_RESET_BLINK_MS);
+    }
 }
 
 // ================================================================================================

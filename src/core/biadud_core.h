@@ -292,8 +292,8 @@ struct GpsData {
 // ================================================================================================
 
 // Forward declaration - actual definition in storage/eeprom_manager.h
-struct Preferences;
+struct BeaconSettings;
 
-extern Preferences g_preferences;
+extern BeaconSettings g_preferences;
 
 #endif // #ifndef BIADUD_CORE_H

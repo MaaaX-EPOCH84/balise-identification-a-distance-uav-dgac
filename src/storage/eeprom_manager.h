@@ -31,10 +31,13 @@
 
 // ================================================================================================
 // PREFERENCES STRUCTURE
-// This structure holds all user-configurable preferences
+// This structure holds all user-configurable preferences.
+// Never name it Preferences: Arduino's NVS class has that name, and two types sharing one name
+// share their constructor symbol. The linker kept Arduino's, so the defaults below were never
+// applied and a factory reset left every setting empty (28 November 2026).
 // ================================================================================================
 
-struct Preferences {
+struct BeaconSettings {
     // Signature for EEPROM validation
     char signature[BIADUD_SIGNATURE_LENGTH + 1] = BIADUD_SIGNATURE;
     
@@ -115,12 +118,12 @@ public:
     void resetToFactory();
 
     /**
-     * Check if factory reset is requested (via pin)
-     * If requested, reset to factory and save
-     * 
-     * @return true if factory reset was performed
+     * Read the factory reset button. Resetting is the caller's decision: it asks for the button
+     * to be held for a while, with a visible feedback.
+     *
+     * @return true while the button is pressed
      */
-    bool checkFactoryReset();
+    bool isFactoryResetPressed();
 
     // -------------------------------------------------------------------------------------------
     // ACCESSORS
@@ -131,35 +134,35 @@ public:
      * 
      * @return Reference to the current preferences
      */
-    Preferences& get() { return _preferences; }
+    BeaconSettings& get() { return _preferences; }
 
     /**
      * Get the current preferences (const version)
      * 
      * @return Const reference to the current preferences
      */
-    const Preferences& get() const { return _preferences; }
+    const BeaconSettings& get() const { return _preferences; }
 
     /**
      * Get the current preferences (alias for get())
      * 
      * @return Reference to the current preferences
      */
-    Preferences& getPreferences() { return _preferences; }
+    BeaconSettings& getPreferences() { return _preferences; }
 
     /**
      * Get the current preferences (const version, alias for get())
      * 
      * @return Const reference to the current preferences
      */
-    const Preferences& getPreferences() const { return _preferences; }
+    const BeaconSettings& getPreferences() const { return _preferences; }
 
     /**
      * Get factory default preferences
      * 
      * @return Reference to the factory default preferences
      */
-    const Preferences& getFactoryDefaults() const { return _factory_defaults; }
+    const BeaconSettings& getFactoryDefaults() const { return _factory_defaults; }
 
     /**
      * Check if preferences have been loaded
@@ -208,8 +211,8 @@ private:
     // INTERNAL DATA
     // -------------------------------------------------------------------------------------------
 
-    Preferences _preferences;
-    Preferences _factory_defaults;
+    BeaconSettings _preferences;
+    BeaconSettings _factory_defaults;
     bool _valid = false;
     bool _eeprom_initialized = false;
     
@@ -223,13 +226,13 @@ private:
      * @param dest Destination preferences
      * @param src Source preferences
      */
-    static void copyPreferences(Preferences& dest, const Preferences& src);
+    static void copyPreferences(BeaconSettings& dest, const BeaconSettings& src);
 };
 
 // Global EEPROM manager instance
 extern EepromManager eepromManager;
 
 // Global preferences variable (for backward compatibility)
-extern Preferences g_preferences;
+extern BeaconSettings g_preferences;
 
 #endif // #ifndef EEPROM_MANAGER_H

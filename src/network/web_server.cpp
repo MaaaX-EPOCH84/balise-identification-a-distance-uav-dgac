@@ -425,7 +425,7 @@ String WebServerManager::generateStatusPage(BeaconManager& beacon_manager,
 String WebServerManager::generateConfigPage(EepromManager& eeprom_manager) {
     String html = generateHtmlHeader("BIADUD - Configuration");
     
-    Preferences& prefs = eeprom_manager.get();
+    BeaconSettings& prefs = eeprom_manager.get();
     
     html += "<form method='post' action='/save'>";
     html += "<div class=\"info\">";

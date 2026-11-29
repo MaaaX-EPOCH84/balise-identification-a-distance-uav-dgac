@@ -83,7 +83,12 @@ Lent : une seconde allumée, une seconde éteinte. Rapide : 0,2 seconde allumée
 
 ### USB de la carte ESP32-C3 : flashage et port série
 
-- **Jamais l'USB de la carte branché avec l'interrupteur sur marche** : le régulateur de la carte et celui de la balise se retrouveraient face à face sur le rail 3,3 V. Interrupteur sur arrêt, la carte est alimentée par son USB.
+- **Déconseillé : brancher l'USB de la carte avec l'interrupteur sur marche.** Le régulateur de la carte et celui de la balise se retrouveraient face à face sur le rail 3,3 V. Interrupteur sur arrêt, la carte est alimentée par son USB.
+- **Choix de conception : aucune protection n'est ajoutée contre ce cas**, pour ne pas augmenter la consommation, et parce qu'un bouchon ferme cet USB dans le boîtier. Il s'ôte pour flasher, interrupteur sur arrêt.
+- Pistes pour qui voudrait s'en protéger :
+  - **« Diode idéale » sur la sortie du XL63020**, circuit dédié (LM66100 par exemple) ou MOSFET P et son pilote : quelques millivolts de chute, et plus aucun courant ne remonte vers le régulateur. La piste la plus propre.
+  - **Diode Schottky en série sur la sortie du XL63020** : la plus simple, mais elle fait chuter le rail de 0,25 à 0,4 V selon le courant. Il faut remonter la consigne du régulateur, et le rail varie avec les pics d'émission.
+  - **XL63020 réglé sur 5 V, relié par une Schottky à la broche `5V` de la carte**, en OU avec l'USB : c'est alors la carte qui fait le 3,3 V. Robuste, mais le passage par 5 V coûte environ un tiers de l'énergie, soit de l'ordre de deux heures d'autonomie.
 - Flashage : `pio run -e esp32-c3 -t upload --upload-port <port>`. L'environnement `esp32-c3-telemetrie` est un outil de banc : **ne jamais voler avec**.
 - Port série à 115200 bauds. La balise y écrit son état toutes les 5 secondes.
 
@@ -107,4 +112,8 @@ Une coupure par l'interrupteur et une coupure par la protection de la cellule se
 
 ### Reset usine
 
-Maintenir le bouton appuyé pendant la mise sous tension : les réglages reviennent à leurs valeurs d'origine, identifiant compris.
+1. Tenir le bouton appuyé et mettre la balise sous tension.
+2. Environ une seconde après, la verte et la jaune clignotent très vite, en alternance : garder le bouton appuyé.
+3. Au bout de 3 secondes, les deux restent allumées une seconde : le reset est fait, le bouton peut être relâché. La balise démarre ensuite normalement.
+
+Relâché avant les 3 secondes, le reset est annulé et la balise démarre avec ses réglages. Les réglages reviennent à leurs valeurs d'origine ; l'identifiant, tiré de l'adresse MAC de la carte, ne change pas.
