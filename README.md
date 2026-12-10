@@ -96,7 +96,7 @@ Lent : une seconde allumée, une seconde éteinte. Rapide : 0,2 seconde allumée
 
 L'identifiant s'affiche sur le port série au démarrage, et sur la page d'état. Il compte 30 caractères : `000` (construction amateur), `MB1` (modèle), puis douze zéros et l'adresse MAC de la carte, qui le rend unique.
 
-**Déclarer cet identifiant sur AlphaTango avant de voler** : c'est ce qui rattache la balise à son propriétaire. Changer de carte change l'identifiant, à redéclarer.
+**Déclarer cet identifiant sur AlphaTango avant de voler** : c'est ce qui rattache la balise à son propriétaire. Changer de carte change l'identifiant, à redéclarer, tout comme le modifier sur la page de configuration.
 
 ### Page d'état
 
@@ -105,6 +105,19 @@ La balise ouvre un point d'accès WiFi **`BIADUD_<adresse MAC>`**, ouvert, sans 
 Le téléphone sait que la balise n'a pas Internet et garde ses données mobiles pour le reste. Sur iPhone, fermer la fenêtre du portail par « Annuler » déconnecte de la balise : la laisser ouverte pour suivre la page. Éprouvé sur Android ; sur iPhone et Windows : non éprouvé.
 
 La page se rafraîchit toutes les 3 secondes : champs de la dernière trame émise, état du GPS, cadence d'émission, tension et charge de la cellule, temps restant, santé de la cellule, vitesse et hauteur maximales. Elle est en lecture seule. Elle montre ce que la balise prépare d'émettre ; elle ne remplace pas un récepteur pour vérifier la conformité.
+
+### Page de configuration
+
+Le lien « Configuration de la balise », en bas de la page d'état, ouvre la page de configuration (`/config`) :
+
+- **numéro de série** : les 24 derniers caractères de l'identifiant, chiffres et lettres, complétés par des zéros en tête ; vide, l'identifiant par défaut. `000` et `MB1` restent fixes. **Modifiable seulement une fois un mot de passe de paramétrage posé** (l'arrêté interdit qu'un tiers change l'identifiant), et **tout changement est à déclarer sur AlphaTango avant de voler** ;
+- **nom du réseau** : 32 caractères au plus, sans accent ; vide, `BIADUD_<adresse MAC>` ;
+- **adresse de la balise et masque** : l'adresse sert aussi de passerelle ; après un changement, la page se trouve à la nouvelle adresse ;
+- **mot de passe de paramétrage** : 8 à 10 caractères.
+
+**Enregistrer redémarre la balise**, qui cesse d'émettre jusqu'à la nouvelle position de départ : ne jamais configurer en vol. Une valeur refusée ne change rien, même aux autres champs.
+
+Le mot de passe de paramétrage protège cette page, pas la connexion ni la page d'état. Il est vide à la livraison et après un reset usine : la configuration est alors libre, identifiant excepté, et la page le rappelle par un bandeau. Une fois posé, chaque enregistrement le demande ; après un essai manqué, il faut attendre 3 secondes. **Il circule en clair** sur le point d'accès ouvert : quelqu'un à portée qui écoute le WiFi peut le lire. Oublié, seul un reset usine le retire.
 
 ### Journal d'événements
 
@@ -118,4 +131,4 @@ Une coupure par l'interrupteur et une coupure par la protection de la cellule se
 2. Environ une seconde après, la verte et la jaune clignotent très vite, en alternance : garder le bouton appuyé.
 3. Au bout de 3 secondes, les deux restent allumées une seconde : le reset est fait, le bouton peut être relâché. La balise démarre ensuite normalement.
 
-Relâché avant les 3 secondes, le reset est annulé et la balise démarre avec ses réglages. Les réglages reviennent à leurs valeurs d'origine ; l'identifiant, tiré de l'adresse MAC de la carte, ne change pas.
+Relâché avant les 3 secondes, le reset est annulé et la balise démarre avec ses réglages. Les réglages reviennent à leurs valeurs d'origine, mot de passe de paramétrage vide compris ; l'identifiant reprend celui tiré de l'adresse MAC de la carte, qu'il ait été modifié ou non.

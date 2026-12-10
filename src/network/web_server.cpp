@@ -89,6 +89,10 @@ void WebServerManager::start() {
             sendNotFound();
         }
     });
+    for (uint8_t i = 0; i < _route_count; i++) {
+        getServer(_server_ptr).on(_routes[i].path, _routes[i].post ? HTTP_POST : HTTP_GET,
+                                  _routes[i].handler);
+    }
     getServer(_server_ptr).onNotFound([this]() { handleNotFound(); });
     
     // Start server
@@ -137,6 +141,14 @@ void WebServerManager::onNotFound(void (*handler)()) {
 
 void WebServerManager::onStatus(void (*handler)()) {
     _status_handler = handler;
+}
+
+bool WebServerManager::on(const char* path, bool post, void (*handler)()) {
+    if (_route_count >= WEB_EXTRA_ROUTES || !path || !handler) {
+        return false;
+    }
+    _routes[_route_count++] = Route{path, post, handler};
+    return true;
 }
 
 // ================================================================================================

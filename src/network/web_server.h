@@ -111,6 +111,16 @@ public:
      */
     void onStatus(void (*handler)());
 
+    /**
+     * Add a route, before start(). At most WEB_EXTRA_ROUTES of them.
+     *
+     * @param path    Exact path, kept as given: a string literal
+     * @param post    true for POST, false for GET
+     * @param handler Function to call
+     * @return false when the table is full
+     */
+    bool on(const char* path, bool post, void (*handler)());
+
     // -------------------------------------------------------------------------------------------
     // STATUS CHECKS
     // -------------------------------------------------------------------------------------------
@@ -382,6 +392,16 @@ private:
     void (*_favicon_handler)() = nullptr;
     void (*_not_found_handler)() = nullptr;
     void (*_status_handler)() = nullptr;
+
+    // Routes added by on()
+    static const uint8_t WEB_EXTRA_ROUTES = 4;
+    struct Route {
+        const char* path;
+        bool post;
+        void (*handler)();
+    };
+    Route _routes[WEB_EXTRA_ROUTES] = {};
+    uint8_t _route_count = 0;
     
     // Current client tracking
     mutable bool _has_current_client = false;

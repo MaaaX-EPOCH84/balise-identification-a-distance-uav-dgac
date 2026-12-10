@@ -39,6 +39,8 @@
 #include "network/web_server.h"
 #include "network/dns_server.h"
 #include "network/status_page.h"
+#include "network/config_page.h"
+#include "storage/settings_form.h"
 #include "utils/debug_utils.h"
 #include "utils/string_utils.h"
 #include <esp_system.h>
@@ -127,8 +129,28 @@ static volatile bool _status_has_frame = false;
 static char _portal_url[24];                     // "http://<AP address>/", set once at start
 static volatile uint32_t _portal_redirects = 0;
 
+// Configuration page. The web task checks the form and hands the new settings to the loop,
+// the only task that writes the preferences; the loop saves them and restarts the beacon,
+// since SSID, address and identifier are only read at start (decisions of 30 November 2026).
+// After a wrong password, the next attempt waits CONFIG_RETRY_MS.
+#define CONFIG_RETRY_MS          3000
+#define CONFIG_RESTART_DELAY_MS  1000
+#define CONFIG_JSON_SIZE         320
+static char _default_ssid[SETTINGS_SSID_SIZE];
+static char _default_serial[SETTINGS_SERIAL_LENGTH + 1];
+static SettingsForm::Values _config_pending;
+static volatile bool _config_pending_ready = false;
+static uint32_t _config_fail_ms = 0;
+static bool _config_failed = false;
+static volatile bool _config_restarting = false;
+static uint32_t _config_saved_ms = 0;
+
 static void handleStatusPage();
 static void handleStatusJson();
+static void handleConfigPage();
+static void handleConfigJson();
+static void handleConfigPost();
+static void applyPendingConfig();
 static void handlePortalRedirect();
 static void refreshStatusJson();
 static void webTask(void* parameters);
@@ -272,7 +294,13 @@ void setup() {
     // Get preferences
     BeaconSettings& prefs = eepromManager.get();
 
-    String ssid = String(prefs.ssid[0] ? prefs.ssid : WIFI_SSID_PREFIX);
+    // Defaults for the empty fields of the configuration page
+    strlcpy(_default_ssid, EepromManager::generateSsidFromMac().c_str(), sizeof(_default_ssid));
+    strlcpy(_default_serial,
+            EepromManager::generateUavIdFromMac().c_str() + (UAV_ID_LENGTH - SETTINGS_SERIAL_LENGTH),
+            sizeof(_default_serial));
+
+    String ssid = String(prefs.ssid[0] ? prefs.ssid : _default_ssid);
 
     // AP address from the preferences. The default, 8.8.4.4 (Android's secondary DNS), comes
     // from the reference sketch, which uses it for its captive portal.
@@ -312,6 +340,9 @@ void setup() {
         webServer.onRoot(handleStatusPage);
         webServer.onStatus(handleStatusJson);
         webServer.onNotFound(handlePortalRedirect);
+        webServer.on("/config", false, handleConfigPage);
+        webServer.on("/config.json", false, handleConfigJson);
+        webServer.on("/config", true, handleConfigPost);
         webServer.start();
         // Served by the web task, like the pages
         if (dnsServer.start(wifiManager.getLocalIP())) {
@@ -506,6 +537,179 @@ static void handleStatusJson() {
     xSemaphoreGive(_status_mutex);
     _web_status_count = _web_status_count + 1;
     webServer.sendBuffer(200, "application/json", json);
+}
+
+// ================================================================================================
+// CONFIGURATION PAGE
+// ================================================================================================
+
+/** The settings the form shows and changes. Call with the status mutex held. */
+static void readConfigValues(SettingsForm::Values& values) {
+    const BeaconSettings& prefs = eepromManager.get();
+    strlcpy(values.ssid, prefs.ssid[0] ? prefs.ssid : _default_ssid, sizeof(values.ssid));
+    strlcpy(values.serial, prefs.uav_id + (UAV_ID_LENGTH - SETTINGS_SERIAL_LENGTH), sizeof(values.serial));
+    strlcpy(values.ip, prefs.ip_local, sizeof(values.ip));
+    strlcpy(values.mask, prefs.ip_subnet, sizeof(values.mask));
+    strlcpy(values.password, prefs.password, sizeof(values.password));
+}
+
+/** Append text as a JSON string body. The SSID may hold any printable ASCII. */
+static void appendJsonText(char* buffer, size_t size, size_t* n, const char* text) {
+    for (const char* c = text; *c; c++) {
+        if (*c == '"' || *c == '\\') {
+            appendf(buffer, size, n, "\\%c", *c);
+        } else if (*c >= 0x20 && *c <= 0x7E) {
+            appendf(buffer, size, n, "%c", *c);
+        }
+    }
+}
+
+static void handleConfigPage() {
+    webServer.send_P(200, PSTR("text/html; charset=utf-8"), CONFIG_PAGE_HTML);
+}
+
+/** Current settings for the form. The password itself is never sent, only whether it is set. */
+static void handleConfigJson() {
+    static char json[CONFIG_JSON_SIZE];
+    SettingsForm::Values values;
+    if (xSemaphoreTake(_status_mutex, pdMS_TO_TICKS(100)) != pdTRUE) {
+        webServer.sendServerError("settings unavailable");
+        return;
+    }
+    readConfigValues(values);
+    xSemaphoreGive(_status_mutex);
+
+    size_t n = 0;
+    appendf(json, sizeof(json), &n, "{\"prefix\":\"%.*s\",\"serial\":\"%s\",\"dserial\":\"%s\",\"ssid\":\"",
+            UAV_ID_LENGTH - SETTINGS_SERIAL_LENGTH, UAV_ID_DEFAULT_TEMPLATE, values.serial, _default_serial);
+    appendJsonText(json, sizeof(json), &n, values.ssid);
+    appendf(json, sizeof(json), &n, "\",\"dssid\":\"");
+    appendJsonText(json, sizeof(json), &n, _default_ssid);
+    appendf(json, sizeof(json), &n, "\",\"ip\":\"%s\",\"mask\":\"%s\",\"locked\":%s}",
+            values.ip, values.mask, values.password[0] ? "true" : "false");
+    memset(values.password, 0, sizeof(values.password));
+    if (n >= sizeof(json)) {
+        webServer.sendServerError("settings too long");
+        return;
+    }
+    webServer.sendBuffer(200, "application/json", json);
+}
+
+static void sendConfigAnswer(int code, SettingsForm::Field field, const char* error) {
+    char json[96];
+    snprintf(json, sizeof(json), "{\"ok\":%s,\"field\":\"%s\",\"error\":\"%s\"}",
+             code == 200 ? "true" : "false", SettingsForm::fieldName(field), error);
+    webServer.sendBuffer(code, "application/json", json);
+}
+
+/**
+ * The form, in the web task. Checked as a whole against the settings in force; when it is
+ * right, the new values go to the loop, which saves them and restarts. The answer is sent
+ * before handing them over, so that the restart cannot cut it.
+ */
+static void handleConfigPost() {
+    using SettingsForm::Field;
+    if (_config_restarting || _config_pending_ready) {
+        sendConfigAnswer(409, Field::NONE, "restarting");
+        return;
+    }
+    if (_config_failed && millis() - _config_fail_ms < CONFIG_RETRY_MS) {
+        sendConfigAnswer(429, Field::PASSWORD, "wait");
+        return;
+    }
+
+    // Kept alive while the input points into them
+    const String password = webServer.getFormParam("password");
+    const String new_password = webServer.getFormParam("new_password");
+    const String new_password2 = webServer.getFormParam("new_password2");
+    const String ssid = webServer.getFormParam("ssid");
+    const String serial = webServer.getFormParam("serial");
+    const String ip = webServer.getFormParam("ip");
+    const String mask = webServer.getFormParam("mask");
+    SettingsForm::Input input;
+    input.password = password.c_str();
+    input.new_password = new_password.c_str();
+    input.new_password2 = new_password2.c_str();
+    input.clear_password = webServer.getFormParam("clear_password") == "1";
+    input.ssid = ssid.c_str();
+    input.serial = serial.c_str();
+    input.ip = ip.c_str();
+    input.mask = mask.c_str();
+
+    SettingsForm::Values current;
+    if (xSemaphoreTake(_status_mutex, pdMS_TO_TICKS(100)) != pdTRUE) {
+        sendConfigAnswer(503, Field::NONE, "busy");
+        return;
+    }
+    readConfigValues(current);
+    xSemaphoreGive(_status_mutex);
+
+    SettingsForm::Values next;
+    const SettingsForm::Result result =
+        SettingsForm::apply(input, current, _default_ssid, _default_serial, next);
+    memset(current.password, 0, sizeof(current.password));
+    if (!result.ok()) {
+        if (result.error == SettingsForm::Error::WRONG_PASSWORD) {
+            _config_failed = true;
+            _config_fail_ms = millis();
+        }
+        DEBUG_WARN(String("Config refused: ") + SettingsForm::fieldName(result.field) + " " +
+                   SettingsForm::errorName(result.error));
+        sendConfigAnswer(result.error == SettingsForm::Error::WRONG_PASSWORD ? 403 : 400,
+                         result.field, SettingsForm::errorName(result.error));
+        return;
+    }
+    _config_failed = false;
+    sendConfigAnswer(200, Field::NONE, "");
+
+    if (xSemaphoreTake(_status_mutex, pdMS_TO_TICKS(100)) == pdTRUE) {
+        _config_pending = next;
+        _config_pending_ready = true;
+        xSemaphoreGive(_status_mutex);
+    }
+    memset(next.password, 0, sizeof(next.password));
+}
+
+/**
+ * In the loop: save the settings the web task accepted, then restart once the answer had time
+ * to leave. Emission goes on meanwhile.
+ */
+static void applyPendingConfig() {
+    if (_config_restarting) {
+        if (millis() - _config_saved_ms >= CONFIG_RESTART_DELAY_MS) {
+            DEBUG_INFO("Restarting for the new settings");
+            eventLog.flush();
+            Serial.flush();
+            ESP.restart();
+        }
+        return;
+    }
+    if (!_config_pending_ready || !_status_mutex) {
+        return;
+    }
+    if (xSemaphoreTake(_status_mutex, pdMS_TO_TICKS(10)) != pdTRUE) {
+        return;   // Next iteration
+    }
+    BeaconSettings& prefs = eepromManager.get();
+    const SettingsForm::Values& v = _config_pending;
+    strlcpy(prefs.ssid, v.ssid, sizeof(prefs.ssid));
+    // Constructor code and model stay those of the template
+    memcpy(prefs.uav_id, UAV_ID_DEFAULT_TEMPLATE, UAV_ID_LENGTH - SETTINGS_SERIAL_LENGTH);
+    memcpy(prefs.uav_id + (UAV_ID_LENGTH - SETTINGS_SERIAL_LENGTH), v.serial, SETTINGS_SERIAL_LENGTH);
+    prefs.uav_id[UAV_ID_LENGTH] = '\0';
+    strlcpy(prefs.ip_local, v.ip, sizeof(prefs.ip_local));
+    strlcpy(prefs.ip_gateway, v.ip, sizeof(prefs.ip_gateway));
+    strlcpy(prefs.ip_subnet, v.mask, sizeof(prefs.ip_subnet));
+    strlcpy(prefs.password, v.password, sizeof(prefs.password));
+    memset(&_config_pending, 0, sizeof(_config_pending));
+    _config_pending_ready = false;
+    eepromManager.save();
+    xSemaphoreGive(_status_mutex);
+
+    _config_restarting = true;
+    _config_saved_ms = millis();
+    DEBUG_INFO("Settings saved from the configuration page:");
+    eepromManager.print();
 }
 
 /**
@@ -797,6 +1001,7 @@ void loop() {
         _last_status_json_ms = millis();
         refreshStatusJson();
     }
+    applyPendingConfig();
 
 #ifdef TELEMETRIE_BATTERIE
     // Bench build only: battery figures in a frame of their own, from boot on, fix or not

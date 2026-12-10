@@ -26,6 +26,7 @@
 #define STATUS_PAGE_H
 
 #include <Arduino.h>
+#include "page_style.h"
 
 // ================================================================================================
 // STATUS PAGE
@@ -40,26 +41,7 @@ static const char STATUS_PAGE_HTML[] PROGMEM = R"rawliteral(<!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Balise BIADUD</title>
-  <style>
-    *, *::before, *::after { box-sizing: border-box; }
-    :root { --bg: #f4f6f8; --card: #ffffff; --text: #1b1f24; --muted: #5b6672; --ok: #1e7d32; --warn: #b26a00; --bad: #b3261e; --line: #d9dee3; }
-    @media (prefers-color-scheme: dark) {
-      :root { --bg: #15181c; --card: #1f2329; --text: #e8eaed; --muted: #9aa4ae; --ok: #66bb6a; --warn: #ffb74d; --bad: #ef9a9a; --line: #343a42; }
-    }
-    body { margin: 0; padding: 0.75rem; background: var(--bg); color: var(--text); font: 1rem/1.4 system-ui, sans-serif; }
-    h1 { margin: 0 0 0.25rem; font-size: 1.3rem; }
-    h2 { margin: 0 0 0.5rem; font-size: 1rem; color: var(--muted); }
-    section { margin: 0 0 0.75rem; padding: 0.75rem; background: var(--card); border: 1px solid var(--line); border-radius: 0.5rem; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { padding: 0.2rem 0; text-align: left; vertical-align: top; }
-    th { width: 45%; color: var(--muted); font-weight: normal; }
-    td { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-    .state { font-size: 1.1rem; font-weight: bold; }
-    .ok { color: var(--ok); }
-    .warn { color: var(--warn); }
-    .bad { color: var(--bad); }
-    .note { margin: 0.4rem 0 0; color: var(--muted); font-size: 0.85rem; }
-  </style>
+  )rawliteral" PAGE_STYLE R"rawliteral(
 </head>
 <body>
   <header>
@@ -125,6 +107,7 @@ static const char STATUS_PAGE_HTML[] PROGMEM = R"rawliteral(<!doctype html>
   </section>
 
   <p id="updated" class="note">&ndash;</p>
+  <p class="note"><a href="/config">Configuration de la balise</a></p>
 
   <script>
     'use strict';
