@@ -2,7 +2,7 @@
 
 Statut : ⬜ à faire · 🔶 en cours · ⏳ action réelle en attente · ✅ fait · ❌ annulé
 
-Curseur : P22
+Curseur : P44
 
 | # | id | Étape | Contenu | État |
 |---|---|---|---|---|
@@ -12,6 +12,7 @@ Curseur : P22
 | 4 | E2 | Portail de configuration | Serveur web et DNS captif dans `main.cpp` (Phase 2) | ✅ |
 | 5 | E3 | Conformité réglementaire WiFi | Pays et puissance via `esp_wifi_set_country()` | ✅ |
 | 6 | E4 | Extension multi-cibles | Environnements `esp32`, `esp32-s3`, `esp8266` | ⬜ |
+| 7 | E7 | Reprises du build de vol | Journal du core trop bavard, journal d'événements `FIX_ACQUIRED sats=0` | ✅ |
 
 ## Étape 1 — Cœur minimal (GPS + trame balise DGAC)  [E1]
 
@@ -336,6 +337,27 @@ Remplacer `WiFi.setCountry()`, inexistant dans le core Arduino-ESP32 2.0.x, par 
 
 ## Étape 6 — Extension multi-cibles  [E4]
 
-*(non détaillée)*
+Détaillée le 17 décembre 2026. Décisions de l'utilisateur : **un point d'environnement sans carte se clôt sur « compile, sans essai sur matériel »**, la mention « non éprouvé sur carte » étant écrite dans l'archive (un essai réel viendra par un point ⏳ quand une carte existera) ; **l'ESP8266 reste dans l'étape sous la forme d'un point de décision**, qui l'écarte proprement si la réponse est non. Seul `esp32-c3` est éprouvé sur matériel. Le C3 définit aujourd'hui `-D TARGET_ESP32` en plus de `-D TARGET_ESP32C3` : les nouveaux environnements ne définissent que leur propre cible.
 
 Compléter les environnements `esp32`, `esp32-s3` et `esp8266` dans `platformio.ini`, aujourd'hui de simples stubs `; TODO`. Seul `esp32-c3` est actif.
+
+6.1 ⬜ [P37] Inventaire des écarts par cible : pour `esp32`, `esp32-s3` et `esp8266`, relever chaque API non portable (`esp_wifi_80211_tx` et le mode promiscuité, FreeRTOS et la tâche web, `Preferences`/NVS, ADC, `esp_rom_get_reset_reason`, système de fichiers) et chaque broche à reprendre — GPIO 0, 1 et 3 de l'ESP32 classique sont pris par la console et le démarrage, le bloc S3 de `biadud_platform.h` recopie le brochage du C3 sans vérification. Fait quand le tableau est archivé sur le point.
+6.2 ⬜ [P38] Environnement `esp32` : cible propre dans `platformio.ini` (sans `TARGET_ESP32C3`), brochage arrêté, batterie sur ADC1, builds de vol et de télémétrie. Fait quand `pio run -e esp32` compile sans avertissement ; non éprouvé sur carte.
+6.3 ⬜ [P39] Environnement `esp32-s3` : mêmes exigences, plus les options USB propres à la S3. Fait quand `pio run -e esp32-s3` compile sans avertissement ; non éprouvé sur carte.
+6.4 ⬜ [P40] Décision de périmètre pour l'ESP8266, sur la base de `P37` : faisable ou non, et avec quelles réductions (pas de mode récepteur, `LittleFS` à la place de NVS, tâche web retirée, ou renoncer). Fait quand la décision est archivée avec ses motifs.
+6.5 ⬜ [P41] Environnement `esp8266`, **seulement si `P40` conclut qu'il est faisable** (sinon `_cancel` avec le motif de `P40`). Fait quand `pio run -e esp8266` compile sans avertissement.
+6.6 ⬜ [P42] Garde-fou de build : un script qui compile tous les environnements actifs, pour qu'un changement fait sur le C3 ne casse pas les autres sans qu'on le voie, cité dans le `README`. Fait quand il passe sur tous les environnements.
+
+## Étape 7 — Reprises du build de vol  [E7]
+
+Deux constats ouverts le 17 décembre 2026, inscrits en points le même jour sur demande de l'utilisateur (« traite les deux points »). Étape à part : les étapes 3, 4 et 5 sont closes.
+
+7.1 ✅ [P43] Abaisser `CORE_DEBUG_LEVEL` dans `platformio.ini`. À 5, le `WebServer` du core journalise sur la série, par `log_v`, les arguments de chaque requête — mot de passe de paramétrage compris, en clair — et noie le relevé périodique (plusieurs milliers de lignes par quart d'heure, qui s'intercalent et pèsent sur les 100 à 500 ms par requête relevés à l'essai de `P32`). Fait quand le build de vol ne contient plus ces `log_v`, que les `DEBUG_INFO` du projet restent affichés et que la série ne montre plus un POST de la page de configuration.
+
+**Écrit le 17 décembre 2026, non flashé.** Niveau **1** (erreurs seules) dans `[env:esp32-c3]`, dont `esp32-c3-telemetrie` hérite les `build_flags`. Le projet n'appelle aucun `log_*` et ses `DEBUG_INFO` passent par `Serial.print` sous `DEBUG_LEVEL` (3 par défaut), indépendant de ce réglage. Vérifié sur l'ELF : les chaînes `PostArg Value` et `arg %d key: %s value` du `WebServer` étaient présentes (2) et ne le sont plus (0) ; `[INFO]` et `GPS data: fix=` y sont toujours. Les deux environnements compilent, flash 70,0 % (918 148 octets). Écarté : niveau 0, qui ferait aussi taire les `log_e` du core (requête invalide, trop d'arguments). **Flashé le 17 décembre** (balise `C2:96:44`) : la série d'un démarrage ne montre que les `[INFO]` du projet, sans ligne du core. **POST éprouvé le même jour** depuis un mobile (capture série de 5 min) : un refus (`Config refused: password wrong_password`, code d'erreur et non le mot de passe saisi), puis un enregistrement accepté (`Settings saved…`, redémarrage). Aucune ligne du `WebServer` sur les arguments ; le mot de passe n'apparaît nulle part (`Password: *****` à l'affichage des réglages). Restent à la série, voulus au niveau 1 : `request handler not found` et `File system is not mounted` (requêtes de sondes sans route) et `nvs_open failed: NOT_FOUND` au démarrage, antérieur à ce point.
+
+7.2 ✅ [P44] `FIX_ACQUIRED` journalisé avec `sats=0`. Cause plausible, non reproduite : sur un récepteur u-blox, `RMC` précède `GGA` dans l'époque ; `parseRMC` pose `has_fix` avant que `parseGGA` renseigne les satellites, et `updateEventLog()` — appelée à chaque tour — saisit l'état entre les deux. Ne touche que le journal (LED, émission et `isReady()` lisent déjà le même état sans en dépendre pour le décompte). Fait quand un fix acquis au banc s'inscrit au journal avec un nombre de satellites non nul.
+
+**Écrit le 17 décembre 2026, non flashé.** `updateEventLog()` (`main.cpp`) ne donne plus `has_fix` seul au canal `CH_FIX` : il y ajoute `satellites > 0`, si bien que l'entrée attend la première `GGA` de l'époque. Limite : un GPS dont la `GGA` serait coupée n'inscrirait jamais de fix au journal — il ne pourrait de toute façon pas armer `isReady()`, qui exige 4 satellites. Écarté : retarder l'événement d'un délai fixe (arbitraire) ; faire de `GGA` seule la source de `has_fix` (touche la vitesse et la route, que seule `RMC` donne). **Flashé et éprouvé le 17 décembre** : 11 démarrages consécutifs relus au journal (boots 130 à 140), tous `FIX_ACQUIRED sats=12`, contre 12 entrées sur 20 à `sats=0` pour les démarrages 108 à 129 de l'ancien firmware. Le temps d'acquisition est inchangé (6 à 7 s). Échantillon de démarrages à chaud, sur un seul récepteur ; la cause (`RMC` avant `GGA`) est cohérente avec le résultat sans avoir été observée directement.
+
+**Étape 7 close le 17 décembre 2026.** `P43` et `P44` ✅ sur preuves archivées plus haut : série muette sur le POST d'un mobile et ELF sans les `log_v` du serveur (`P43`) ; 11 démarrages à `sats=12` contre 12 sur 20 à `sats=0` avant (`P44`).

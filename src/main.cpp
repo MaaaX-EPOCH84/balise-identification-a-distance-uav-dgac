@@ -949,7 +949,10 @@ static void updateEventLog() {
     const uint32_t now_ms = millis();
     const bool gps_mute = isGpsMute();
     const GpsData& gps = gpsManager.getData();
-    eventLog.observe(EventLog::CH_FIX, gps.has_fix && !gps_mute, gps.satellites, now_ms);
+    // RMC raises has_fix before the next GGA brings the satellite count: wait for it, so the
+    // FIX_ACQUIRED entry carries a real count instead of 0 (the journal needs GGA, as isReady() does)
+    const bool fix_logged = gps.has_fix && gps.satellites > 0 && !gps_mute;
+    eventLog.observe(EventLog::CH_FIX, fix_logged, gps.satellites, now_ms);
     eventLog.observe(EventLog::CH_GPS_MUTE, gps_mute, 0, now_ms);
     eventLog.observe(EventLog::CH_WIFI_LOST, isWifiLost(),
                      static_cast<uint16_t>(getLastBeaconTxError()), now_ms);
