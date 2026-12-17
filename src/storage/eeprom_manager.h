@@ -58,9 +58,14 @@ struct BeaconSettings {
     uint8_t gps_rate = GPS_DEFAULT_RATE;  // Refresh rate in Hz
     
     // Other settings
-    uint8_t wifi_timeout = 45;       // WiFi timeout in seconds (0 = no timeout)
+    uint8_t wifi_timeout = 45;       // Never read: 45 is stored on the boards in service
     bool wifi_enabled = true;       // WiFi AP enabled
-    uint8_t reserved[64 - 2] = {0};  // Reserved for future use
+
+    // Portal cutoff, taken from the reserved bytes, which are zero on the boards in service:
+    // both off by default
+    uint8_t portal_cut_speed = 0;    // 1: cut the portal above 2 m/s
+    uint8_t portal_cut_delay = 0;    // Minutes after the home position, 0 = never
+    uint8_t reserved[64 - 4] = {0};  // Reserved for future use
 };
 
 // ================================================================================================

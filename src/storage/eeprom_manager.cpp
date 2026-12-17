@@ -153,6 +153,12 @@ void EepromManager::print() const {
     
     Serial.print("WiFi Enabled: ");
     Serial.println(_preferences.wifi_enabled ? "YES" : "NO");
+
+    Serial.print("Portal cut: speed=");
+    Serial.print(_preferences.portal_cut_speed ? "YES" : "NO");
+    Serial.print(" delay=");
+    Serial.print(_preferences.portal_cut_delay);
+    Serial.println(" min");
     
     Serial.println("==================");
 }

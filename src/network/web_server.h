@@ -394,7 +394,7 @@ private:
     void (*_status_handler)() = nullptr;
 
     // Routes added by on()
-    static const uint8_t WEB_EXTRA_ROUTES = 4;
+    static const uint8_t WEB_EXTRA_ROUTES = 8;
     struct Route {
         const char* path;
         bool post;

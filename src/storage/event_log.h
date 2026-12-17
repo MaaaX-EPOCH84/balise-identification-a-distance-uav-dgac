@@ -60,7 +60,10 @@ enum class EventType : uint8_t {
     WIFI_LOST     = 6,   // value: last radio error code
     WIFI_BACK     = 7,   // value: last radio error code
     BATTERY_LOW   = 8,   // value: cell mV
-    BATTERY_OK    = 9    // value: cell mV
+    BATTERY_OK    = 9,   // value: cell mV
+    PORTAL_OFF    = 10,  // value: cause, 1 above the speed, 2 after the delay
+    RX_ON         = 11,  // Receiver mode: emission stops
+    RX_OFF        = 12   // value: cause, 1 button, 2 after 5 min, 3 speed, 4 height
 };
 
 /**
@@ -110,6 +113,15 @@ public:
      * @param now_ms Current millis()
      */
     void observe(Channel channel, bool state, uint16_t value, uint32_t now_ms);
+
+    /**
+     * Queue a one-off event, which no channel watches: it happens once per boot at most.
+     *
+     * @param type Event written
+     * @param value Value stored with it
+     * @param now_ms Current millis()
+     */
+    void record(EventType type, uint16_t value, uint32_t now_ms);
 
     /** @return true when entries wait to be written */
     bool hasPending() const { return _queue_len > 0; }

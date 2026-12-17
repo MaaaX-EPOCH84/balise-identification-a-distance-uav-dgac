@@ -170,6 +170,24 @@ Result checkAddress(const char* ip_text, const char* mask_text, Values& next) {
     return fail(Field::NONE, Error::NONE);
 }
 
+// Whole minutes, digits only: no sign, no space, no decimal point
+Result checkCutoff(const Input& input, Values& next) {
+    const char* text = orEmpty(input.cut_delay);
+    unsigned minutes = 0;
+    for (const char* p = text; *p; p++) {
+        if (*p < '0' || *p > '9') {
+            return fail(Field::CUT_DELAY, Error::BAD_CHAR);
+        }
+        minutes = minutes * 10 + static_cast<unsigned>(*p - '0');
+        if (minutes > SETTINGS_CUT_DELAY_MAX) {
+            return fail(Field::CUT_DELAY, Error::OUT_OF_RANGE);
+        }
+    }
+    next.cut_speed = input.cut_speed;
+    next.cut_delay = static_cast<uint8_t>(minutes);
+    return fail(Field::NONE, Error::NONE);
+}
+
 }  // namespace
 
 Result apply(const Input& input, const Values& current, const char* default_ssid,
@@ -193,6 +211,10 @@ Result apply(const Input& input, const Values& current, const char* default_ssid
         return fail(Field::SERIAL_NUMBER, Error::NEEDS_PASSWORD);
     }
     result = checkAddress(orEmpty(input.ip), orEmpty(input.mask), next);
+    if (!result.ok()) {
+        return result;
+    }
+    result = checkCutoff(input, next);
     if (!result.ok()) {
         return result;
     }
@@ -277,6 +299,7 @@ const char* fieldName(Field field) {
         case Field::SERIAL_NUMBER: return "serial";
         case Field::IP: return "ip";
         case Field::MASK: return "mask";
+        case Field::CUT_DELAY: return "cut_delay";
     }
     return "";
 }
@@ -293,6 +316,7 @@ const char* errorName(Error error) {
         case Error::BAD_MASK: return "bad_mask";
         case Error::NOT_A_HOST: return "not_a_host";
         case Error::NEEDS_PASSWORD: return "needs_password";
+        case Error::OUT_OF_RANGE: return "out_of_range";
     }
     return "";
 }

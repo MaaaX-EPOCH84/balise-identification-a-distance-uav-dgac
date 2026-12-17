@@ -48,6 +48,9 @@
 #define SETTINGS_PREFIX_MIN       8
 #define SETTINGS_PREFIX_MAX       24
 
+// Portal cutoff delay, in minutes after the home position; 0 = never
+#define SETTINGS_CUT_DELAY_MAX    60
+
 namespace SettingsForm {
 
 /** The settings the form changes, as text */
@@ -57,6 +60,8 @@ struct Values {
     char ip[SETTINGS_IP_SIZE];                 // AP address, also its gateway
     char mask[SETTINGS_IP_SIZE];
     char password[SETTINGS_PASSWORD_SIZE];     // Setting password, empty when not set
+    bool cut_speed;                            // Cut the portal above 2 m/s
+    uint8_t cut_delay;                         // Minutes after the home position, 0 = never
 };
 
 /** What was submitted. A null pointer reads as an empty field. */
@@ -69,6 +74,8 @@ struct Input {
     const char* serial;          // Empty: default serial; shorter: padded with leading zeros
     const char* ip;
     const char* mask;
+    bool cut_speed;
+    const char* cut_delay;       // Empty: 0, never
 };
 
 enum class Field : uint8_t {
@@ -79,6 +86,7 @@ enum class Field : uint8_t {
     SERIAL_NUMBER,   // Not SERIAL: Arduino.h defines it as a macro
     IP,
     MASK,
+    CUT_DELAY,
 };
 
 enum class Error : uint8_t {
@@ -92,6 +100,7 @@ enum class Error : uint8_t {
     BAD_MASK,
     NOT_A_HOST,    // Network or broadcast address of its subnet
     NEEDS_PASSWORD,  // The serial changes while no setting password is in force
+    OUT_OF_RANGE,
 };
 
 struct Result {

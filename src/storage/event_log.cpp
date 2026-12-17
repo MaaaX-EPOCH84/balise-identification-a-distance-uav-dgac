@@ -185,6 +185,10 @@ void EventLog::observe(Channel channel, bool state, uint16_t value, uint32_t now
     c.last_write_ms = now_ms;
 }
 
+void EventLog::record(EventType type, uint16_t value, uint32_t now_ms) {
+    queue(type, value, now_ms);
+}
+
 void EventLog::queue(EventType type, uint16_t value, uint32_t now_ms) {
     if (_queue_len >= EVENT_QUEUE_SIZE) {
         _dropped++;
@@ -279,6 +283,9 @@ const char* EventLog::typeName(EventType type) {
         case EventType::WIFI_BACK:    return "WIFI_BACK";
         case EventType::BATTERY_LOW:  return "BATTERY_LOW";
         case EventType::BATTERY_OK:   return "BATTERY_OK";
+        case EventType::PORTAL_OFF:   return "PORTAL_OFF";
+        case EventType::RX_ON:        return "RX_ON";
+        case EventType::RX_OFF:       return "RX_OFF";
         default:                      return "?";
     }
 }
@@ -312,6 +319,16 @@ void EventLog::format(const EventEntry& entry, char* buffer, size_t size) {
         case EventType::BATTERY_OK:
             snprintf(value, sizeof(value), "cell=%u mV", static_cast<unsigned>(entry.value));
             break;
+        case EventType::PORTAL_OFF:
+            snprintf(value, sizeof(value), "cause=%s",
+                     entry.value == 1 ? "speed" : (entry.value == 2 ? "delay" : "?"));
+            break;
+        case EventType::RX_OFF: {
+            static const char* const CAUSES[] = {"?", "button", "timeout", "speed", "height"};
+            snprintf(value, sizeof(value), "cause=%s",
+                     entry.value < sizeof(CAUSES) / sizeof(CAUSES[0]) ? CAUSES[entry.value] : "?");
+            break;
+        }
         default:
             value[0] = '\0';
             break;

@@ -94,6 +94,15 @@ static const char CONFIG_PAGE_HTML[] PROGMEM = R"rawliteral(<!doctype html>
     </section>
 
     <section>
+      <h2>Coupure du portail</h2>
+      <p class="note">Une fois coupé, le portail ne répond plus jusqu'au prochain démarrage : pages arrêtées, réseau caché, téléphones déconnectés. L'émission de la balise continue. Désactivée, la page reste joignable en vol, à portée du téléphone.</p>
+      <label class="check"><input type="checkbox" id="cut_speed" name="cut_speed" value="1"> Couper au-dessus de 2 m/s (7 km/h), tenus 3 s</label>
+      <label for="cut_delay">Couper après un délai, en minutes depuis la position de départ (0 à 60)</label>
+      <input type="text" id="cut_delay" name="cut_delay" inputmode="numeric" maxlength="2" autocomplete="off" aria-describedby="cut-note">
+      <p id="cut-note" class="note">Vide ou 0 : pas de coupure au délai. Le premier des deux réglages atteint coupe.</p>
+    </section>
+
+    <section>
       <h2>Changer le mot de passe de paramétrage</h2>
       <label for="new_password">Nouveau mot de passe, 8 à 10 caractères</label>
       <input type="password" id="new_password" name="new_password" autocomplete="new-password" maxlength="10">
@@ -114,7 +123,8 @@ static const char CONFIG_PAGE_HTML[] PROGMEM = R"rawliteral(<!doctype html>
     'use strict';
     const FIELDS = {
       password: 'Mot de passe actuel', new_password: 'Nouveau mot de passe', ssid: 'Nom du réseau',
-      serial: 'Numéro de série', ip: 'Adresse de la balise', mask: 'Masque de sous-réseau'
+      serial: 'Numéro de série', ip: 'Adresse de la balise', mask: 'Masque de sous-réseau',
+      cut_delay: 'Délai de coupure'
     };
     const ERRORS = {
       wrong_password: 'mot de passe incorrect',
@@ -126,6 +136,7 @@ static const char CONFIG_PAGE_HTML[] PROGMEM = R"rawliteral(<!doctype html>
       bad_mask: 'masque invalide (de 255.0.0.0 à 255.255.255.0)',
       not_a_host: "adresse du réseau ou de diffusion, pas d'un appareil",
       needs_password: "modifiable seulement une fois un mot de passe de paramétrage posé",
+      out_of_range: 'hors de la plage admise (0 à 60)',
       wait: 'trop tôt après un essai manqué, réessayer dans quelques secondes'
     };
     const form = document.getElementById('form');
@@ -157,6 +168,8 @@ static const char CONFIG_PAGE_HTML[] PROGMEM = R"rawliteral(<!doctype html>
         document.getElementById('ssid').placeholder = c.dssid;
         document.getElementById('ip').value = c.ip;
         document.getElementById('mask').value = c.mask;
+        document.getElementById('cut_speed').checked = c.cutspd;
+        document.getElementById('cut_delay').value = c.cutmin ? String(c.cutmin) : '';
         document.getElementById('banner').hidden = c.locked;
         document.getElementById('auth').hidden = !c.locked;
         document.getElementById('clear-row').hidden = !c.locked;

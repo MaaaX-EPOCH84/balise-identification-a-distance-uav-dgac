@@ -189,6 +189,15 @@ public:
     uint32_t getLastSendTime() const { return _last_send_ms; }
 
     /**
+     * The next interval is a deliberate pause (receiver mode): it is not counted in the
+     * maximum interval nor in the intervals above 3 s.
+     */
+    void excludeNextInterval() { _exclude_next_interval = true; }
+
+    /** @return the altitude of the home position, meaningful once hasHomeSet() */
+    double getHomeAltitude() const { return _home_altitude; }
+
+    /**
      * Get the fields of the last frame actually sent, as a receiver decodes them
      *
      * @param values Filled when a frame has been sent
@@ -293,6 +302,7 @@ private:
 
     // Maxima since the home position, live positions only
     bool _has_maxima = false;
+    bool _exclude_next_interval = false;
     double _max_ground_speed = 0.0;  // m/s
     int16_t _max_height = 0;         // m above home
     

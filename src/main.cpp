@@ -40,6 +40,11 @@
 #include "network/dns_server.h"
 #include "network/status_page.h"
 #include "network/config_page.h"
+#include "network/portal_cutoff.h"
+#include "network/receiver_page.h"
+#include "network/dgac_listener.h"
+#include "beacon/receiver_mode.h"
+#include "beacon/neighbour_list.h"
 #include "storage/settings_form.h"
 #include "utils/debug_utils.h"
 #include "utils/string_utils.h"
@@ -114,7 +119,7 @@ static volatile uint32_t _web_status_count = 0; // /status.json answers: proves 
 #define WEB_TASK_STACK           6144
 #define WEB_TASK_PRIORITY        1     // Same as loopTask: time-sliced, never ahead of it
 #define WEB_TASK_PERIOD_MS       5
-#define STATUS_JSON_SIZE         768
+#define STATUS_JSON_SIZE         896
 #define STATUS_REFRESH_MS        500
 
 static SemaphoreHandle_t _status_mutex = nullptr;
@@ -129,13 +134,41 @@ static volatile bool _status_has_frame = false;
 static char _portal_url[24];                     // "http://<AP address>/", set once at start
 static volatile uint32_t _portal_redirects = 0;
 
+// Portal cutoff, set on the configuration page and off by default (decisions of 11 December
+// 2026). The loop decides; the web task stops the server and the DNS itself, then ends, since
+// it is the only one using them; the loop then hides the SSID and disconnects the stations,
+// right after a frame went out. Until the next boot.
+static PortalCutoff _portal_cutoff;
+static bool _portal_running = false;              // Web task started
+static volatile bool _portal_cut_requested = false;
+static volatile bool _portal_cut_done = false;    // Set by the web task as it ends
+static bool _portal_hidden = false;
+static int _portal_hide_err = 0;
+static uint32_t _portal_frames_seen = 0;
+
+// Receiver mode (decisions of 9 November and 11 December 2026). The web task checks the
+// password and asks; the loop, alone to drive the radio and the emission, enters or refuses
+// from the motion, leaves on a limit or on the button, and builds the list served at /rx.json.
+// Only with a setting password in force: stopping the emission is as serious as changing the
+// identifier.
+#define RX_JSON_SIZE             4096
+static ReceiverMode _rx_mode;
+static NeighbourList _neighbours;
+static volatile bool _rx_enter_requested = false;
+static volatile bool _rx_leave_requested = false;
+static uint32_t _rx_requests = 0;                 // Entry requests handled, for the page
+static ReceiverMode::Refusal _rx_last_refusal = ReceiverMode::Refusal::NONE;
+static ReceiverMode::Exit _rx_last_exit = ReceiverMode::Exit::NONE;
+static int _rx_listener_err = 0;
+static char _rx_body[RX_JSON_SIZE];               // Built by the loop, under the status mutex
+
 // Configuration page. The web task checks the form and hands the new settings to the loop,
 // the only task that writes the preferences; the loop saves them and restarts the beacon,
 // since SSID, address and identifier are only read at start (decisions of 30 November 2026).
 // After a wrong password, the next attempt waits CONFIG_RETRY_MS.
 #define CONFIG_RETRY_MS          3000
 #define CONFIG_RESTART_DELAY_MS  1000
-#define CONFIG_JSON_SIZE         320
+#define CONFIG_JSON_SIZE         384
 static char _default_ssid[SETTINGS_SSID_SIZE];
 static char _default_serial[SETTINGS_SERIAL_LENGTH + 1];
 static SettingsForm::Values _config_pending;
@@ -152,6 +185,10 @@ static void handleConfigJson();
 static void handleConfigPost();
 static void applyPendingConfig();
 static void handlePortalRedirect();
+static void handleReceiverPage();
+static void handleReceiverJson();
+static void handleReceiverPost();
+static void refreshReceiverJson();
 static void refreshStatusJson();
 static void webTask(void* parameters);
 
@@ -176,6 +213,8 @@ static uint32_t _event_flush_max_us = 0;
 
 static void printEventLog();
 static void updateEventLog();
+static void updatePortalCutoff();
+static void updateReceiverMode();
 static bool confirmFactoryReset();
 
 // ================================================================================================
@@ -343,6 +382,12 @@ void setup() {
         webServer.on("/config", false, handleConfigPage);
         webServer.on("/config.json", false, handleConfigJson);
         webServer.on("/config", true, handleConfigPost);
+        webServer.on("/rx", false, handleReceiverPage);
+        webServer.on("/rx.json", false, handleReceiverJson);
+        webServer.on("/rx", true, handleReceiverPost);
+        if (!dgacListener.begin()) {
+            DEBUG_ERROR("Receiver mode: no queue");
+        }
         webServer.start();
         // Served by the web task, like the pages
         if (dnsServer.start(wifiManager.getLocalIP())) {
@@ -350,9 +395,13 @@ void setup() {
         } else {
             DEBUG_ERROR("Captive portal DNS not started");
         }
+        _portal_cutoff.configure(prefs.portal_cut_speed != 0, prefs.portal_cut_delay);
         if (_status_mutex &&
             xTaskCreate(webTask, "web", WEB_TASK_STACK, nullptr, WEB_TASK_PRIORITY, nullptr) == pdPASS) {
+            _portal_running = true;
             DEBUG_INFO("Status page on http://" + wifiManager.getLocalIPString() + "/");
+            DEBUG_INFO("Portal cut: speed=" + String(_portal_cutoff.cutsOnSpeed() ? "YES" : "NO") +
+                       " delay=" + String(_portal_cutoff.getDelayMin()) + " min");
         } else {
             webServer.stop();
             dnsServer.stop();
@@ -446,6 +495,9 @@ static void refreshStatusJson() {
     }
     const uint32_t frames = beaconManager.getFrameCount();
 
+    if (_rx_mode.isActive()) {
+        state = "rx";
+    }
     appendf(json, sizeof(json), &n, "\"up\":%lu,\"state\":\"%s\",\"frames\":%lu,\"maxgap\":%lu,\"over\":%lu",
         static_cast<unsigned long>(millis() / 1000), state,
         static_cast<unsigned long>(frames),
@@ -507,6 +559,17 @@ static void refreshStatusJson() {
     } else {
         appendf(json, sizeof(json), &n, ",\"max\":null");
     }
+
+    // Seconds left before the delay cuts, null while it does not run
+    const int32_t cut_left = _portal_cutoff.getRemainingS(millis());
+    appendf(json, sizeof(json), &n, ",\"cut\":{\"spd\":%s,\"min\":%u,\"left\":",
+        _portal_cutoff.cutsOnSpeed() ? "true" : "false",
+        static_cast<unsigned>(_portal_cutoff.getDelayMin()));
+    if (cut_left >= 0) {
+        appendf(json, sizeof(json), &n, "%ld}", static_cast<long>(cut_left));
+    } else {
+        appendf(json, sizeof(json), &n, "null}");
+    }
     appendf(json, sizeof(json), &n, "}");
 
     if (n >= sizeof(json)) {
@@ -551,6 +614,8 @@ static void readConfigValues(SettingsForm::Values& values) {
     strlcpy(values.ip, prefs.ip_local, sizeof(values.ip));
     strlcpy(values.mask, prefs.ip_subnet, sizeof(values.mask));
     strlcpy(values.password, prefs.password, sizeof(values.password));
+    values.cut_speed = prefs.portal_cut_speed != 0;
+    values.cut_delay = prefs.portal_cut_delay <= SETTINGS_CUT_DELAY_MAX ? prefs.portal_cut_delay : 0;
 }
 
 /** Append text as a JSON string body. The SSID may hold any printable ASCII. */
@@ -585,8 +650,9 @@ static void handleConfigJson() {
     appendJsonText(json, sizeof(json), &n, values.ssid);
     appendf(json, sizeof(json), &n, "\",\"dssid\":\"");
     appendJsonText(json, sizeof(json), &n, _default_ssid);
-    appendf(json, sizeof(json), &n, "\",\"ip\":\"%s\",\"mask\":\"%s\",\"locked\":%s}",
-            values.ip, values.mask, values.password[0] ? "true" : "false");
+    appendf(json, sizeof(json), &n, "\",\"ip\":\"%s\",\"mask\":\"%s\",\"locked\":%s,\"cutspd\":%s,\"cutmin\":%u}",
+            values.ip, values.mask, values.password[0] ? "true" : "false",
+            values.cut_speed ? "true" : "false", static_cast<unsigned>(values.cut_delay));
     memset(values.password, 0, sizeof(values.password));
     if (n >= sizeof(json)) {
         webServer.sendServerError("settings too long");
@@ -626,6 +692,7 @@ static void handleConfigPost() {
     const String serial = webServer.getFormParam("serial");
     const String ip = webServer.getFormParam("ip");
     const String mask = webServer.getFormParam("mask");
+    const String cut_delay = webServer.getFormParam("cut_delay");
     SettingsForm::Input input;
     input.password = password.c_str();
     input.new_password = new_password.c_str();
@@ -635,6 +702,8 @@ static void handleConfigPost() {
     input.serial = serial.c_str();
     input.ip = ip.c_str();
     input.mask = mask.c_str();
+    input.cut_speed = webServer.getFormParam("cut_speed") == "1";
+    input.cut_delay = cut_delay.c_str();
 
     SettingsForm::Values current;
     if (xSemaphoreTake(_status_mutex, pdMS_TO_TICKS(100)) != pdTRUE) {
@@ -701,6 +770,8 @@ static void applyPendingConfig() {
     strlcpy(prefs.ip_gateway, v.ip, sizeof(prefs.ip_gateway));
     strlcpy(prefs.ip_subnet, v.mask, sizeof(prefs.ip_subnet));
     strlcpy(prefs.password, v.password, sizeof(prefs.password));
+    prefs.portal_cut_speed = v.cut_speed ? 1 : 0;
+    prefs.portal_cut_delay = v.cut_delay;
     memset(&_config_pending, 0, sizeof(_config_pending));
     _config_pending_ready = false;
     eepromManager.save();
@@ -719,6 +790,12 @@ static void applyPendingConfig() {
 static void webTask(void* parameters) {
     (void)parameters;
     for (;;) {
+        if (_portal_cut_requested) {
+            dnsServer.stop();
+            webServer.stop();
+            _portal_cut_done = true;
+            vTaskDelete(nullptr);
+        }
         const uint32_t start_us = micros();
         dnsServer.handleRequests();
         webServer.handleClient();
@@ -736,7 +813,7 @@ static void webTask(void* parameters) {
 /**
  * Drive the two LEDs from the system state, every loop iteration. They are independent.
  *
- * Green says what is sent: off when nothing is, fast blink while a fix settles before the home
+ * Green says what is sent: off when nothing is (receiver mode included), fast blink while a fix settles before the home
  * position is set, slow blink while the last position is sent again for want of a live fix,
  * steady when a live position is sent.
  *
@@ -758,7 +835,7 @@ static void updateIndicators() {
     const bool has_fix = !gps_mute && gpsManager.getData().has_fix;
 
     LedState green;
-    if (wifi_lost) {
+    if (wifi_lost || _rx_mode.isActive()) {
         green = LedState::LED_OFF;
     } else if (beaconManager.isReady()) {
         green = beaconManager.isPositionFrozen() ? LedState::LED_BLINK_SLOW : LedState::LED_ON;
@@ -894,6 +971,256 @@ static void updateEventLog() {
     }
 }
 
+// ================================================================================================
+// PORTAL CUTOFF
+// ================================================================================================
+
+/**
+ * Every loop iteration, after the send. First the decision, from a live speed only; then, once
+ * the web task has stopped the server and ended, the SSID is hidden and the stations
+ * disconnected, right after a frame went out, or at once when no frame is going out: changing
+ * the AP configuration must not delay the next frame.
+ */
+static void updatePortalCutoff() {
+    if (!_portal_running || _portal_hidden) {
+        return;
+    }
+    const uint32_t now_ms = millis();
+    if (!_portal_cut_requested) {
+        const GpsData& gps = gpsManager.getData();
+        const PortalCutoff::Cause cause =
+            _portal_cutoff.update(now_ms, gps.has_fix && !isGpsMute(), gps.speed);
+        if (cause != PortalCutoff::Cause::NONE) {
+            _portal_cut_requested = true;
+            eventLog.record(EventType::PORTAL_OFF, static_cast<uint16_t>(cause), now_ms);
+            DEBUG_INFO(String("Portal cut: ") + PortalCutoff::causeName(cause) +
+                       " (speed " + String(gps.speed, 2) + " m/s)");
+        }
+        return;
+    }
+    if (!_portal_cut_done) {
+        return;
+    }
+    const uint32_t frames = beaconManager.getFrameCount();
+    const bool frame_just_sent = frames != _portal_frames_seen;
+    _portal_frames_seen = frames;
+    const bool idle = frames == 0 || (now_ms - beaconManager.getLastSendTime()) >= EVENT_FLUSH_IDLE_MS;
+    if (!frame_just_sent && !idle) {
+        return;
+    }
+    const uint32_t start_us = micros();
+    _portal_hide_err = wifiManager.hideAccessPoint();
+    _portal_hidden = true;
+    DEBUG_INFO("Portal off: server and DNS stopped, AP hidden, stations disconnected, err=" +
+               String(_portal_hide_err) + " in " + String((micros() - start_us) / 1000.0, 1) + " ms");
+}
+
+// ================================================================================================
+// RECEIVER MODE
+// ================================================================================================
+
+/** Speed and height count only on a live fix; the height only once the home is set */
+static RxMotion currentMotion() {
+    const GpsData& gps = gpsManager.getData();
+    RxMotion motion;
+    motion.live = gps.has_fix && !isGpsMute();
+    motion.speed_mps = gps.speed;
+    motion.height_known = motion.live && beaconManager.hasHomeSet();
+    motion.height_m = gps.altitude - beaconManager.getHomeAltitude();
+    return motion;
+}
+
+static void stopReceiver(ReceiverMode::Exit exit) {
+    const int err = dgacListener.stop();
+    // The pause was wanted: it must not count as a gap of the emission
+    beaconManager.excludeNextInterval();
+    _rx_last_exit = exit;
+    eventLog.record(EventType::RX_OFF, static_cast<uint16_t>(exit), millis());
+    DEBUG_INFO(String("Receiver mode off: ") + ReceiverMode::exitName(exit) +
+               ", emission resumes (listener err=" + String(err) + ")");
+}
+
+/**
+ * Every loop iteration, before the send: the button, the requests of the web task, the limits,
+ * then the frames heard. While the mode is active, nothing is sent.
+ */
+static void updateReceiverMode() {
+    const uint32_t now_ms = millis();
+    const RxMotion motion = currentMotion();
+
+    if (_rx_leave_requested) {
+        _rx_leave_requested = false;
+        const ReceiverMode::Exit exit = _rx_mode.leave();
+        if (exit != ReceiverMode::Exit::NONE) {
+            stopReceiver(exit);
+        }
+    }
+
+    if (_rx_enter_requested) {
+        _rx_enter_requested = false;
+        _rx_requests++;
+        if (!_rx_mode.isActive()) {
+            _rx_last_refusal = _rx_mode.enter(now_ms, motion);
+            if (_rx_last_refusal != ReceiverMode::Refusal::NONE) {
+                DEBUG_WARN(String("Receiver mode refused: ") +
+                           ReceiverMode::refusalName(_rx_last_refusal));
+            } else {
+                _rx_listener_err = dgacListener.start();
+                if (_rx_listener_err != 0) {
+                    _rx_mode.leave();
+                    DEBUG_ERROR("Receiver mode not started: listener err=" + String(_rx_listener_err));
+                } else {
+                    _neighbours.clear();
+                    _rx_last_exit = ReceiverMode::Exit::NONE;
+                    eventLog.record(EventType::RX_ON, 0, now_ms);
+                    DEBUG_INFO("Receiver mode on: emission stopped");
+                }
+            }
+        }
+    }
+
+    if (!_rx_mode.isActive()) {
+        return;
+    }
+    const ReceiverMode::Exit exit = _rx_mode.update(now_ms, motion);
+    if (exit != ReceiverMode::Exit::NONE) {
+        stopReceiver(exit);
+        return;
+    }
+    DgacCapture capture;
+    while (dgacListener.receive(capture)) {
+        DroneIdReading reading;
+        if (DroneIdDecoder::decode(capture.payload, capture.length, reading)) {
+            _neighbours.update(capture.mac, capture.rssi, reading, now_ms);
+        }
+    }
+    _neighbours.expire(now_ms);
+}
+
+/** Append a signed value, or null when the field was not received */
+static void appendOptional(char* json, size_t size, size_t* n, const char* key, bool has, long value) {
+    if (has) {
+        appendf(json, size, n, ",\"%s\":%ld", key, value);
+    } else {
+        appendf(json, size, n, ",\"%s\":null", key);
+    }
+}
+
+/** The list of the beacons heard, built in the loop task for /rx.json */
+static void refreshReceiverJson() {
+    static char json[RX_JSON_SIZE];
+    const uint32_t now_ms = millis();
+    size_t n = 0;
+    const int32_t left = _rx_mode.getRemainingS(now_ms);
+    appendf(json, sizeof(json), &n,
+            "{\"mode\":\"%s\",\"left\":%ld,\"locked\":%s,\"seq\":%lu,\"refused\":\"%s\",\"last\":\"%s\",\"err\":%d,\"list\":[",
+            _rx_mode.isActive() ? "rx" : "tx", static_cast<long>(left),
+            eepromManager.get().password[0] ? "true" : "false",
+            static_cast<unsigned long>(_rx_requests),
+            ReceiverMode::refusalName(_rx_last_refusal), ReceiverMode::exitName(_rx_last_exit),
+            _rx_listener_err);
+    for (size_t i = 0; i < _neighbours.count(); i++) {
+        const Neighbour& b = _neighbours.at(i);
+        const DroneIdReading& r = b.reading;
+        // Received from the air: only characters that need no escaping
+        char id[sizeof(r.id)];
+        for (size_t k = 0; k < sizeof(id); k++) {
+            const char c = r.id[k];
+            id[k] = (c == '\0' || isalnum(static_cast<unsigned char>(c))) ? c : '?';
+            if (c == '\0') {
+                break;
+            }
+        }
+        id[sizeof(id) - 1] = '\0';
+        appendf(json, sizeof(json), &n,
+                "%s{\"mac\":\"%02X:%02X:%02X:%02X:%02X:%02X\",\"id\":\"%s\",\"rssi\":%d,\"age\":%lu,\"frames\":%lu",
+                i ? "," : "", b.mac[0], b.mac[1], b.mac[2], b.mac[3], b.mac[4], b.mac[5],
+                r.has_id ? id : "", b.rssi,
+                static_cast<unsigned long>((now_ms - b.last_ms) / 1000),
+                static_cast<unsigned long>(b.frames));
+        appendOptional(json, sizeof(json), &n, "lat", r.has_position, r.latitude);
+        appendOptional(json, sizeof(json), &n, "lon", r.has_position, r.longitude);
+        appendOptional(json, sizeof(json), &n, "alt", r.has_altitude, r.altitude);
+        appendOptional(json, sizeof(json), &n, "h", r.has_height, r.height);
+        appendOptional(json, sizeof(json), &n, "hlat", r.has_home, r.home_latitude);
+        appendOptional(json, sizeof(json), &n, "hlon", r.has_home, r.home_longitude);
+        appendOptional(json, sizeof(json), &n, "spd", r.has_speed, r.ground_speed);
+        appendOptional(json, sizeof(json), &n, "hdg", r.has_heading, r.heading);
+        appendf(json, sizeof(json), &n, "}");
+    }
+    appendf(json, sizeof(json), &n, "]}");
+    if (n >= sizeof(json)) {
+        snprintf(json, sizeof(json), "{\"error\":\"list too long\"}");
+    }
+    if (xSemaphoreTake(_status_mutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+        memcpy(_rx_body, json, sizeof(_rx_body));
+        xSemaphoreGive(_status_mutex);
+    }
+}
+
+static void handleReceiverPage() {
+    webServer.send_P(200, PSTR("text/html; charset=utf-8"), RECEIVER_PAGE_HTML);
+}
+
+static void handleReceiverJson() {
+    static char json[RX_JSON_SIZE];
+    if (xSemaphoreTake(_status_mutex, pdMS_TO_TICKS(100)) != pdTRUE) {
+        webServer.sendServerError("list unavailable");
+        return;
+    }
+    memcpy(json, _rx_body, sizeof(json));
+    xSemaphoreGive(_status_mutex);
+    webServer.sendBuffer(200, "application/json", json);
+}
+
+/**
+ * Enter or leave the receiver mode, in the web task. Entering asks for the setting password,
+ * which must be set; leaving asks for nothing, since it can only bring the emission back. The
+ * loop decides; the page follows the outcome in /rx.json.
+ */
+static void handleReceiverPost() {
+    using SettingsForm::Field;
+    const String action = webServer.getFormParam("action");
+    if (action == "leave") {
+        _rx_leave_requested = true;
+        sendConfigAnswer(200, Field::NONE, "");
+        return;
+    }
+    if (action != "enter") {
+        sendConfigAnswer(400, Field::NONE, "bad_action");
+        return;
+    }
+    if (_config_failed && millis() - _config_fail_ms < CONFIG_RETRY_MS) {
+        sendConfigAnswer(429, Field::PASSWORD, "wait");
+        return;
+    }
+    SettingsForm::Values current;
+    if (xSemaphoreTake(_status_mutex, pdMS_TO_TICKS(100)) != pdTRUE) {
+        sendConfigAnswer(503, Field::NONE, "busy");
+        return;
+    }
+    readConfigValues(current);
+    xSemaphoreGive(_status_mutex);
+    const String password = webServer.getFormParam("password");
+    const bool set = current.password[0] != '\0';
+    const bool match = set && SettingsForm::passwordMatches(current.password, password.c_str());
+    memset(current.password, 0, sizeof(current.password));
+    if (!set) {
+        sendConfigAnswer(403, Field::PASSWORD, "needs_password");
+        return;
+    }
+    if (!match) {
+        _config_failed = true;
+        _config_fail_ms = millis();
+        DEBUG_WARN("Receiver mode refused: wrong password");
+        sendConfigAnswer(403, Field::PASSWORD, "wrong_password");
+        return;
+    }
+    _config_failed = false;
+    _rx_enter_requested = true;
+    sendConfigAnswer(200, Field::NONE, "");
+}
+
 void loop() {
     // LedManager keeps its own timing, so it is updated every iteration. Gating this
     // call capped every pattern at the caller's rate: fast blink became slow blink,
@@ -958,6 +1285,7 @@ void loop() {
                     beaconManager.setHomePosition(gps_data.position.latitude,
                                                    gps_data.position.longitude,
                                                    gps_data.altitude);
+                    _portal_cutoff.setHome(now_ms);
                 }
             } else {
                 // Fix lost before the home was set: the HDOP run starts over, but the timeout
@@ -981,10 +1309,13 @@ void loop() {
     // -------------------------------------------------------------------------------------------
     // Send beacon frames
     // -------------------------------------------------------------------------------------------
+    // Receiver mode first: when it starts or ends, the send below follows at once.
+    updateReceiverMode();
+
     // sendBeaconFrame() applies the DGAC conditions itself through shouldSend():
     // initialization, home position, a known position and the 3s / 30m period. No extra
     // guard here, so the very first frame can go out.
-    if (_gps_ready) {
+    if (_gps_ready && !_rx_mode.isActive()) {
         beaconManager.sendBeaconFrame();
     }
 
@@ -992,6 +1323,7 @@ void loop() {
     // Event log, after the send so that a flash write follows a frame
     // -------------------------------------------------------------------------------------------
     updateEventLog();
+    updatePortalCutoff();
 
     // -------------------------------------------------------------------------------------------
     // Values for the status page, served by its own task
@@ -1000,12 +1332,13 @@ void loop() {
     if (_status_mutex && hasElapsed(_last_status_json_ms, STATUS_REFRESH_MS)) {
         _last_status_json_ms = millis();
         refreshStatusJson();
+        refreshReceiverJson();
     }
     applyPendingConfig();
 
 #ifdef TELEMETRIE_BATTERIE
     // Bench build only: battery figures in a frame of their own, from boot on, fix or not
-    if (_wifi_ready) {
+    if (_wifi_ready && !_rx_mode.isActive()) {
         benchTelemetry.update(gpsManager.getData().has_fix && !isGpsMute());
     }
 #endif
@@ -1063,13 +1396,29 @@ void loop() {
         if (_wifi_ready) {
             DEBUG_INFO(wifiManager.getNetworkInfo());
         }
+        DEBUG_INFO("Rx: mode=" + String(_rx_mode.isActive() ? "on" : "off") +
+                   " left=" + String(_rx_mode.getRemainingS(millis())) +
+                   " heard=" + String(_neighbours.count()) +
+                   " captured=" + String(dgacListener.getCapturedCount()) +
+                   " dropped=" + String(dgacListener.getDroppedCount()) +
+                   " requests=" + String(_rx_requests) +
+                   " refused=" + ReceiverMode::refusalName(_rx_last_refusal) +
+                   " last=" + ReceiverMode::exitName(_rx_last_exit) +
+                   " err=" + String(_rx_listener_err));
         DEBUG_INFO("Events: boot=" + String(eventLog.getBoot()) +
                    " written=" + String(eventLog.getWrittenCount()) +
                    " transitions=" + String(eventLog.getTransitionCount()) +
                    " dropped=" + String(eventLog.getDroppedCount()) +
                    " flushmax=" + String(_event_flush_max_us / 1000.0, 1) + " ms");
         if (_status_mutex) {
-            DEBUG_INFO("Web: max=" + String(_web_max_us / 1000.0, 1) + " ms" +
+            String portal = "on";
+            if (_portal_cutoff.isCut()) {
+                portal = String("cut-") + PortalCutoff::causeName(_portal_cutoff.getCause()) +
+                         (_portal_hidden ? " hidden err=" + String(_portal_hide_err) : String(" stopping"));
+            } else if (_portal_cutoff.isArmed()) {
+                portal = "armed";
+            }
+            DEBUG_INFO("Web: portal=" + portal + " max=" + String(_web_max_us / 1000.0, 1) + " ms" +
                        " slow=" + String(_web_slow_count) +
                        " status=" + String(_web_status_count) +
                        " redirects=" + String(_portal_redirects) +

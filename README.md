@@ -113,15 +113,18 @@ Le lien « Configuration de la balise », en bas de la page d'état, ouvre la pa
 - **numéro de série** : les 24 derniers caractères de l'identifiant, chiffres et lettres, complétés par des zéros en tête ; vide, l'identifiant par défaut. `000` et `MB1` restent fixes. **Modifiable seulement une fois un mot de passe de paramétrage posé** (l'arrêté interdit qu'un tiers change l'identifiant), et **tout changement est à déclarer sur AlphaTango avant de voler** ;
 - **nom du réseau** : 32 caractères au plus, sans accent ; vide, `BIADUD_<adresse MAC>` ;
 - **adresse de la balise et masque** : l'adresse sert aussi de passerelle ; après un changement, la page se trouve à la nouvelle adresse ;
+- **coupure du portail**, voir ci-dessous ;
 - **mot de passe de paramétrage** : 8 à 10 caractères.
 
 **Enregistrer redémarre la balise**, qui cesse d'émettre jusqu'à la nouvelle position de départ : ne jamais configurer en vol. Une valeur refusée ne change rien, même aux autres champs.
 
 Le mot de passe de paramétrage protège cette page, pas la connexion ni la page d'état. Il est vide à la livraison et après un reset usine : la configuration est alors libre, identifiant excepté, et la page le rappelle par un bandeau. Une fois posé, chaque enregistrement le demande ; après un essai manqué, il faut attendre 3 secondes. **Il circule en clair** sur le point d'accès ouvert : quelqu'un à portée qui écoute le WiFi peut le lire. Oublié, seul un reset usine le retire.
 
+**Coupure du portail**, désactivée à la livraison : la page reste alors joignable en vol, à portée du téléphone. Deux réglages indépendants, le premier atteint coupe : au-dessus de 2 m/s (7 km/h) tenus 3 secondes, avec un fix, et un délai de 1 à 60 minutes compté depuis la position de départ. Une fois coupé, jusqu'au prochain démarrage, les pages ne répondent plus, le réseau est caché et les téléphones sont déconnectés ; **l'émission de la balise continue**. La page d'état montre la coupure armée et le temps qui reste avant le délai. Attention : avec la coupure à la vitesse, un trajet en voiture balise allumée coupe le portail avant d'arriver au terrain.
+
 ### Journal d'événements
 
-La balise garde en mémoire ses 64 derniers événements, coupures d'alimentation comprises : démarrage et sa cause, position trouvée et perdue, GPS muet et revenu, WiFi perdu et revenu, batterie faible. Il s'affiche sur le port série à chaque démarrage, du plus ancien au plus récent.
+La balise garde en mémoire ses 64 derniers événements, coupures d'alimentation comprises : démarrage et sa cause, position trouvée et perdue, GPS muet et revenu, WiFi perdu et revenu, batterie faible, coupure du portail et sa cause. Il s'affiche sur le port série à chaque démarrage, du plus ancien au plus récent.
 
 Une coupure par l'interrupteur et une coupure par la protection de la cellule se lisent de la même façon (`reset=POWERON`) : c'est ce qui précède qui les distingue, une alerte de batterie faible par exemple.
 

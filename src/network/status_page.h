@@ -106,8 +106,17 @@ static const char STATUS_PAGE_HTML[] PROGMEM = R"rawliteral(<!doctype html>
     <p class="note">Valeurs brutes : un saut du GPS peut les gonfler. Remises à zéro au redémarrage.</p>
   </section>
 
+  <section>
+    <h2>Portail</h2>
+    <table>
+      <tr><th scope="row">Coupure</th><td id="p-cut">&ndash;</td></tr>
+    </table>
+    <p class="note">Coupé, le portail ne répond plus jusqu'au prochain démarrage ; l'émission continue.</p>
+  </section>
+
   <p id="updated" class="note">&ndash;</p>
   <p class="note"><a href="/config">Configuration de la balise</a></p>
+  <p class="note"><a href="/rx">Mode récepteur : balises voisines</a></p>
 
   <script>
     'use strict';
@@ -128,6 +137,10 @@ static const char STATUS_PAGE_HTML[] PROGMEM = R"rawliteral(<!doctype html>
       return min >= 60 ? Math.floor(min / 60) + ' h ' + String(min % 60).padStart(2, '0') + ' min' : min + ' min';
     }
 
+    function clock(s) {
+      return Math.floor(s / 60) + ' min ' + String(s % 60).padStart(2, '0') + ' s';
+    }
+
     // What became of the discharge since power-on, for the learning of the cell duration
     const CYCLES = {
       'pending': 'départ en cours d’évaluation',
@@ -141,7 +154,8 @@ static const char STATUS_PAGE_HTML[] PROGMEM = R"rawliteral(<!doctype html>
 
     function show(s) {
       const f = s.frame;
-      if (s.state === 'live') { put('state', 'Émet une position vivante', 'state ok'); }
+      if (s.state === 'rx') { put('state', "Mode récepteur : la balise n'émet pas", 'state bad'); }
+      else if (s.state === 'live') { put('state', 'Émet une position vivante', 'state ok'); }
       else if (s.state === 'frozen') { put('state', 'Émet la dernière position connue (fix perdu)', 'state warn'); }
       else { put('state', "N'émet pas encore : attente de la position de départ", 'state bad'); }
 
@@ -185,6 +199,16 @@ static const char STATUS_PAGE_HTML[] PROGMEM = R"rawliteral(<!doctype html>
       } else {
         for (const id of ['b-pct', 'b-rem', 'b-low', 'b-health', 'b-cycle']) { put(id, '–'); }
         put('b-mv', 'Non mesurée');
+      }
+
+      const c = s.cut;
+      if (c && (c.spd || c.min)) {
+        const when = [];
+        if (c.spd) { when.push('au-dessus de 2 m/s'); }
+        if (c.min) { when.push(c.left === null ? c.min + ' min après la position de départ' : 'dans ' + clock(c.left)); }
+        put('p-cut', 'Armée : ' + when.join(' ou '), 'warn');
+      } else {
+        put('p-cut', 'Désactivée', 'ok');
       }
 
       if (s.max) {

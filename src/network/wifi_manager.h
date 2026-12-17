@@ -260,6 +260,14 @@ public:
     bool startBeaconMode(const String& ssid, int channel = 1, bool hidden = true);
 
     /**
+     * Hide the SSID of the running AP and disconnect its stations, without stopping it: the
+     * DGAC frames go out on its interface. Used by the portal cutoff.
+     *
+     * @return 0 when done, otherwise the first ESP-IDF error met
+     */
+    int hideAccessPoint();
+
+    /**
      * Check if WiFi is in beacon transmission mode
      * 
      * @return true if in beacon mode

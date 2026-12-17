@@ -465,6 +465,27 @@ bool WiFiManager::startBeaconMode(const String& ssid, int channel, bool hidden) 
     #endif
 }
 
+int WiFiManager::hideAccessPoint() {
+    #if defined(PLATFORM_ESP32C3) || defined(PLATFORM_ESP32S3) || defined(PLATFORM_ESP32)
+        wifi_config_t config;
+        esp_err_t err = esp_wifi_get_config(WIFI_IF_AP, &config);
+        if (err != ESP_OK) {
+            return err;
+        }
+        config.ap.ssid_hidden = 1;
+        err = esp_wifi_set_config(WIFI_IF_AP, &config);
+        if (err != ESP_OK) {
+            return err;
+        }
+        // Kept at 20 dBm, in case the new configuration reset it
+        esp_wifi_set_max_tx_power(80);
+        // AID 0: every station
+        return esp_wifi_deauth_sta(0);
+    #else
+        return -1;
+    #endif
+}
+
 void WiFiManager::setupBeaconWiFi() {
     // This is called internally to configure WiFi for optimal beacon transmission
     #if defined(PLATFORM_ESP32C3) || defined(PLATFORM_ESP32S3) || defined(PLATFORM_ESP32)

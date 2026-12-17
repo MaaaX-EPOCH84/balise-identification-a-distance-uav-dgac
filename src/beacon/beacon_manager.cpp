@@ -244,7 +244,7 @@ bool BeaconManager::sendBeaconFrame() {
     if (sent) {
         _consecutive_tx_errors = 0;
         const uint32_t now_ms = millis();
-        if (_frame_count > 0) {
+        if (_frame_count > 0 && !_exclude_next_interval) {
             const uint32_t interval_ms = now_ms - _last_send_ms;
             if (interval_ms > _interval_max_ms) {
                 _interval_max_ms = interval_ms;
@@ -253,6 +253,7 @@ bool BeaconManager::sendBeaconFrame() {
                 _interval_over_count++;
             }
         }
+        _exclude_next_interval = false;
         _frame_count++;
         _last_send_ms = now_ms;
         _last_send_position = _last_gps_data.position;
