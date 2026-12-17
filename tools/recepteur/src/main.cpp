@@ -54,6 +54,15 @@ static int8_t g_rssi = 0;
 static volatile uint32_t g_beacons = 0;
 static volatile uint32_t g_dgac = 0;
 
+// Country element (tag 7) of the beacon whose address sent the last DGAC frame: the access
+// point's own beacon, which carries no DGAC element but the same source address
+static volatile bool g_country_new = false;
+static char g_country_cc[3] = {0, 0, 0};
+static uint8_t g_country_first = 0;
+static uint8_t g_country_count = 0;
+static int8_t g_country_power = 0;
+static int8_t g_country_rssi = 0;
+
 static volatile bool g_tlm_ready = false;
 static uint8_t g_tlm[64];
 static uint8_t g_tlm_len = 0;
@@ -79,6 +88,20 @@ static void sniffer(void* buf, wifi_promiscuous_pkt_type_t type) {
         uint8_t tag = p[i];
         uint8_t l = p[i + 1];
         if (i + 2 + l > len) break;
+        // Country: 3 characters, then triplets (first channel, channel count, max power in dBm)
+        if (tag == 7 && l >= 6 && g_dgac > 0 && memcmp(p + 10, g_src, 6) == 0 &&
+            !g_country_new) {
+            char cc[3] = {static_cast<char>(p[i + 2]), static_cast<char>(p[i + 3]), 0};
+            if (memcmp(cc, g_country_cc, 2) != 0 || g_country_first != p[i + 5] ||
+                g_country_count != p[i + 6] || g_country_power != static_cast<int8_t>(p[i + 7])) {
+                memcpy(g_country_cc, cc, 3);
+                g_country_first = p[i + 5];
+                g_country_count = p[i + 6];
+                g_country_power = static_cast<int8_t>(p[i + 7]);
+                g_country_rssi = pkt->rx_ctrl.rssi;
+                g_country_new = true;
+            }
+        }
         if (tag == 0xDD && l >= 4 && p[i + 2] == 0x6A && p[i + 3] == 0x5C &&
             p[i + 4] == 0x35 && p[i + 5] == 0x01) {
             g_dgac++;
@@ -211,6 +234,13 @@ void loop() {
     if (g_ready) {
         decode();
         g_ready = false;
+    }
+
+    if (g_country_new) {
+        Serial.printf("COUNTRY cc=%s channels=%u-%u maxpower=%d dBm rssi=%d\n", g_country_cc,
+                      g_country_first, g_country_first + g_country_count - 1, g_country_power,
+                      g_country_rssi);
+        g_country_new = false;
     }
 
     if (g_tlm_ready) {

@@ -274,6 +274,9 @@ public:
      */
     bool isBeaconMode() const { return _beacon_mode; }
 
+    /** Country, channels, policy and transmit power as the SDK reports them now. */
+    String getRegulatoryInfo();
+
 private:
     // -------------------------------------------------------------------------------------------
     // INTERNAL STATE
@@ -311,6 +314,14 @@ private:
      * Setup WiFi for beacon transmission
      */
     void setupBeaconWiFi();
+
+    /**
+     * Declare the country and cap the transmit power (see WIFI_COUNTRY_CODE and
+     * WIFI_TX_POWER_QUARTER_DBM). The WiFi driver must be initialised. The country is written
+     * only when it differs from the current one, to spare the flash.
+     * @return ESP_OK, or the first error code the SDK returned
+     */
+    int applyRegulatoryLimits();
 };
 
 // Global instance

@@ -439,8 +439,8 @@ bool WiFiManager::startBeaconMode(const String& ssid, int channel, bool hidden) 
         setupStaticIP();
         WiFi.softAP(ssid.c_str(), "", channel, hidden, WIFI_MAX_CLIENTS);
         
-        // Set output power to maximum for beacon transmission
-        esp_wifi_set_max_tx_power(80); // 80 * 0.25dBm = 20 dBm (maximum)
+        // Country and power cap: the regulatory limit counts the antenna gain
+        applyRegulatoryLimits();
         
         _ap_started = true;
         _beacon_mode = true;
@@ -477,8 +477,8 @@ int WiFiManager::hideAccessPoint() {
         if (err != ESP_OK) {
             return err;
         }
-        // Kept at 20 dBm, in case the new configuration reset it
-        esp_wifi_set_max_tx_power(80);
+        // Reapplied, in case the new configuration reset the power
+        esp_wifi_set_max_tx_power(WIFI_TX_POWER_QUARTER_DBM);
         // AID 0: every station
         return esp_wifi_deauth_sta(0);
     #else
@@ -489,12 +489,50 @@ int WiFiManager::hideAccessPoint() {
 void WiFiManager::setupBeaconWiFi() {
     // This is called internally to configure WiFi for optimal beacon transmission
     #if defined(PLATFORM_ESP32C3) || defined(PLATFORM_ESP32S3) || defined(PLATFORM_ESP32)
-        // Set output power to maximum
-        esp_wifi_set_max_tx_power(80); // 80 * 0.25dBm = 20 dBm (maximum)
+        applyRegulatoryLimits();
         
         // Enable beacon transmission
         // Note: The actual beacon frame sending is done via sendBeaconFrame()
         // which calls esp_wifi_80211_tx()
         
+    #endif
+}
+
+int WiFiManager::applyRegulatoryLimits() {
+    #if defined(PLATFORM_ESP32C3) || defined(PLATFORM_ESP32S3) || defined(PLATFORM_ESP32)
+        // Manual policy (802.11d off): the country is never taken from another access point.
+        // The SDK stores the country in flash, so it is written only when it changes.
+        wifi_country_t current;
+        const bool same = esp_wifi_get_country(&current) == ESP_OK &&
+                          strncmp(current.cc, WIFI_COUNTRY_CODE, 2) == 0 &&
+                          current.policy == WIFI_COUNTRY_POLICY_MANUAL;
+        esp_err_t err = ESP_OK;
+        if (!same) {
+            err = esp_wifi_set_country_code(WIFI_COUNTRY_CODE, false);
+        }
+        // The power lives in the country structure: set it after the country, never before
+        const esp_err_t power_err = esp_wifi_set_max_tx_power(WIFI_TX_POWER_QUARTER_DBM);
+        return err != ESP_OK ? err : power_err;
+    #else
+        return -1;
+    #endif
+}
+
+String WiFiManager::getRegulatoryInfo() {
+    #if defined(PLATFORM_ESP32C3) || defined(PLATFORM_ESP32S3) || defined(PLATFORM_ESP32)
+        wifi_country_t country;
+        int8_t power = 0;
+        if (esp_wifi_get_country(&country) != ESP_OK) {
+            return "country unknown";
+        }
+        esp_wifi_get_max_tx_power(&power);
+        char text[96];
+        snprintf(text, sizeof(text), "country=%.2s channels=%u-%u policy=%s txpower=%d (%.2f dBm)",
+                 country.cc, country.schan, country.schan + country.nchan - 1,
+                 country.policy == WIFI_COUNTRY_POLICY_MANUAL ? "manual" : "auto",
+                 power, power * 0.25f);
+        return String(text);
+    #else
+        return "n/a";
     #endif
 }

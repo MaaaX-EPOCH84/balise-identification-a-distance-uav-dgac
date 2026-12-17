@@ -355,6 +355,7 @@ void setup() {
     _wifi_ready = wifiManager.startBeaconMode(ssid, WIFI_AP_CHANNEL, false);
     if (_wifi_ready) {
         DEBUG_INFO("WiFi beacon mode started: " + ssid + " at " + wifiManager.getLocalIPString());
+        DEBUG_INFO("WiFi regulatory: " + wifiManager.getRegulatoryInfo());
     } else {
         DEBUG_ERROR("Failed to start WiFi beacon mode!");
     }

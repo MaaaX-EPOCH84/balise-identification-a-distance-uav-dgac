@@ -203,6 +203,13 @@ enum class GpsStatus : uint8_t {
 // Maximum WiFi clients
 #define WIFI_MAX_CLIENTS         4
 
+// Regulatory limits of the access point. The 2.4 GHz band allows 100 mW e.i.r.p. (20 dBm),
+// antenna gain included (ERC Recommendation 70-03). The external antenna is rated 3 dBi, so
+// the chip output is set 3.5 dB below: 66 quarter-dBm = 16.5 dBm, 19.5 dBm radiated. The next
+// step the SDK offers, 72 (18 dBm), would radiate 21 dBm. Change both together with the antenna.
+#define WIFI_COUNTRY_CODE        "FR"
+#define WIFI_TX_POWER_QUARTER_DBM 66
+
 // ================================================================================================
 // EEPROM CONFIGURATION
 // ================================================================================================

@@ -2,7 +2,7 @@
 
 Statut : ⬜ à faire · 🔶 en cours · ⏳ action réelle en attente · ✅ fait · ❌ annulé
 
-Curseur : P36
+Curseur : P22
 
 | # | id | Étape | Contenu | État |
 |---|---|---|---|---|
@@ -10,7 +10,7 @@ Curseur : P36
 | 2 | E5 | Assemblage matériel | Alimentation, signalisation, antenne et boîtier | 🔶 |
 | 3 | E6 | Signalisation, énergie et conformité de l'émission | Mesure de batterie et alerte, conformité de l'émission, côté firmware | ✅ |
 | 4 | E2 | Portail de configuration | Serveur web et DNS captif dans `main.cpp` (Phase 2) | ✅ |
-| 5 | E3 | Conformité réglementaire WiFi | Pays et puissance via `esp_wifi_set_country()` | ⬜ |
+| 5 | E3 | Conformité réglementaire WiFi | Pays et puissance via `esp_wifi_set_country()` | ✅ |
 | 6 | E4 | Extension multi-cibles | Environnements `esp32`, `esp32-s3`, `esp8266` | ⬜ |
 
 ## Étape 1 — Cœur minimal (GPS + trame balise DGAC)  [E1]
@@ -330,7 +330,9 @@ Détaillée le 9 novembre 2026. Règle qui encadre tout ce qui suit : le portail
 
 Remplacer `WiFi.setCountry()`, inexistant dans le core Arduino-ESP32 2.0.x, par l'équivalent ESP-IDF `esp_wifi_set_country()` et sa struct `wifi_country_t`. Détaillée partiellement le 12 octobre 2026 : le reste se découpera au besoin.
 
-5.1 ⬜ [P22] Déclarer le pays `FR` par `esp_wifi_set_country()` — canaux 1 à 13, puissance plafonnée à 20 dBm —, la balise du point d'accès annonçant aujourd'hui `CN`. Ajouter au récepteur de banc le décodage de l'élément Country. Fait quand le récepteur lit `FR`
+5.1 ✅ [P22] Déclarer le pays `FR` par `esp_wifi_set_country()` — canaux 1 à 13, puissance plafonnée à 20 dBm —, la balise du point d'accès annonçant aujourd'hui `CN`. Ajouter au récepteur de banc le décodage de l'élément Country. Fait quand le récepteur lit `FR`
+
+**Fait le 17 décembre 2026.** Décisions de l'utilisateur : **`esp_wifi_set_country_code("FR", false)`** (politique manuelle, 802.11d coupé : le pays n'est jamais repris d'un autre point d'accès) à la place de `esp_wifi_set_country()`, que le SDK déconseille faute de contrôle des règles du pays ; **puissance 66 (16,5 dBm à la sortie de la puce)**, parce que la limite de 100 mW (20 dBm) de la recommandation ERC 70-03 s'entend en rayonné, antenne comprise, et que l'antenne externe fournie est annoncée **3 dBi** (annonce du vendeur, modèle confirmé) : 19,5 dBm rayonnés ; le palier 72 (18 dBm) en donnerait 21. Écarté : rester à 80 (20 dBm conduits, environ 23 rayonnés, au-dessus de la limite), qui était la valeur de toutes les mesures antérieures. Limite vérifiée sur des extraits de la recommandation seulement, pas sur le texte intégral en vigueur. Écrit : `WIFI_COUNTRY_CODE` et `WIFI_TX_POWER_QUARTER_DBM` (`biadud_core.h`), `WiFiManager::applyRegulatoryLimits()` (pays écrit seulement s'il diffère, puissance ensuite car elle vit dans la structure pays), `getRegulatoryInfo()` journalisé au démarrage, décodage de l'élément Country dans `tools/recepteur`. Attesté sur matériel : `country=FR channels=1-13 policy=manual txpower=66 (16.50 dBm)` relu dans le SDK au démarrage ; le récepteur de banc lit `COUNTRY cc=FR channels=1-13 maxpower=20 dBm` (le 20 est le plafond annoncé dans l'élément, pas la puissance réglée) ; trames DGAC de 140 octets à ~3 s, `txerr=0`, `maxgap=2901`, `over=0` sur 91 trames ; portail joignable au téléphone. Non mesuré : la perte de portée due aux 3,5 dB en moins ; les RSSI antérieurs au 17 décembre sont à relire avec 3,5 dB de plus.
 
 ## Étape 6 — Extension multi-cibles  [E4]
 
