@@ -22,9 +22,13 @@ Elle émet **sans interruption** dès que sa position de départ est posée, jus
 
 La balise compte dans la masse du drone : l'assemblage pèse de l'ordre de 50 à 60 g.
 
+La balise déclare le pays **FR** (canaux 1 à 13) et règle sa puissance à **16,5 dBm** en sortie de la puce, soit environ 19,5 dBm rayonnés avec l'antenne fournie, annoncée à 3 dBi : sous la limite de 100 mW (20 dBm) de la recommandation ERC 70-03, qui s'entend antenne comprise. Une autre antenne change ce calcul.
+
 ### Montage
 
-![Schéma du montage](img/schema_montage.svg)
+[![Schéma du montage](img/schema_montage.svg)](img/schema_montage.svg)
+
+Cliquer sur le schéma pour l'ouvrir en grand.
 
 | Élément | Référence | Rôle |
 |---|---|---|
@@ -121,6 +125,20 @@ Le lien « Configuration de la balise », en bas de la page d'état, ouvre la pa
 Le mot de passe de paramétrage protège cette page, pas la connexion ni la page d'état. Il est vide à la livraison et après un reset usine : la configuration est alors libre, identifiant excepté, et la page le rappelle par un bandeau. Une fois posé, chaque enregistrement le demande ; après un essai manqué, il faut attendre 3 secondes. **Il circule en clair** sur le point d'accès ouvert : quelqu'un à portée qui écoute le WiFi peut le lire. Oublié, seul un reset usine le retire.
 
 **Coupure du portail**, désactivée à la livraison : la page reste alors joignable en vol, à portée du téléphone. Deux réglages indépendants, le premier atteint coupe : au-dessus de 2 m/s (7 km/h) tenus 3 secondes, avec un fix, et un délai de 1 à 60 minutes compté depuis la position de départ. Une fois coupé, jusqu'au prochain démarrage, les pages ne répondent plus, le réseau est caché et les téléphones sont déconnectés ; **l'émission de la balise continue**. La page d'état montre la coupure armée et le temps qui reste avant le délai. Attention : avec la coupure à la vitesse, un trajet en voiture balise allumée coupe le portail avant d'arriver au terrain.
+
+### Mode récepteur
+
+Le lien « Mode récepteur : balises voisines », en bas de la page d'état, ouvre la page `/rx` : la balise écoute le canal 6 et liste les balises voisines (identifiant, niveau reçu, position, altitude, hauteur, vitesse, route et position de départ). Utile pour vérifier au sol qu'une autre balise émet.
+
+**En mode récepteur, la balise n'émet plus. Jamais en vol.** Une seule radio : elle ne peut pas émettre et écouter à la fois, et rien n'écoute pendant le fonctionnement normal. Garde-fous :
+
+- le bouton « Passer en mode récepteur » n'est disponible qu'**une fois un mot de passe de paramétrage posé**, et le demande à chaque fois ; il n'est jamais mémorisé, et le mode ne survit pas à un redémarrage ;
+- l'entrée est **refusée** si la balise, sur une position vivante, se déplace à plus de 2 m/s ou se trouve à plus de 10 m de l'altitude de départ ;
+- retour automatique en émetteur au bout de **5 minutes**, dès qu'elle dépasse **2 m/s**, ou dès qu'elle s'écarte de plus de **10 m** de l'altitude de départ ;
+- le bouton « Revenir en émetteur » rend l'émission aussitôt, sans mot de passe ;
+- en mode récepteur, la verte est éteinte et la page d'état affiche que la balise n'émet pas.
+
+Une balise disparaît de la liste 60 s après sa dernière trame, et la liste se vide à chaque entrée dans le mode. Le journal garde l'entrée et la sortie, avec la cause. Le seuil de 10 m est dans le bruit vertical du GPS : un refus à l'arrêt reste possible, rarement.
 
 ### Journal d'événements
 
