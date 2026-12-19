@@ -2,7 +2,7 @@
 
 Statut : ⬜ à faire · 🔶 en cours · ⏳ action réelle en attente · ✅ fait · ❌ annulé
 
-Curseur : P44
+Curseur : P12
 
 | # | id | Étape | Contenu | État |
 |---|---|---|---|---|
@@ -132,9 +132,11 @@ Réglages relevés : `PROG1` porte 2 kΩ d'usine, soit exactement les 500 mA vis
 **Attesté par mesure**, récepteur de banc et boîte métallique, sur 10 trames DGAC à chaque fois : référence à l'air libre −42 dBm (médiane) ; carte de la balise enfermée, antenne externe dehors −41,5 dBm, soit aucun écart au-delà de ±3 dB ; contrôle, récepteur entier enfermé −52 dBm, soit ~10 dB d'atténuation de la boîte. Si la balise rayonnait par son antenne intégrée, l'enfermer aurait coûté ces 10 dB : elle rayonne par l'externe. Concorde avec l'examen de la carte (8 octobre) et l'annonce du vendeur pour ce modèle (sélecteur sur l'externe, ne pas l'utiliser sans antenne).
 
 **Retenu** : enfermer la carte, antenne dehors — l'émetteur garde sa charge normale. **Écarté** : débrancher l'antenne de la balise, interdit puisqu'émettre à 20 dBm sans charge use l'étage de puissance ; enfermer l'antenne seule, qui la désaccorde et renvoie de la puissance vers l'émetteur ; l'ohmmètre sur la piste RF, que condensateurs série et selfs à la masse rendent illisible. **Réserves** : marge de 10 dB seulement, la boîte fuyant par sa fente ; le déplacement du récepteur pour le contrôle rend ces 10 dB approximatifs. Ni l'une ni l'autre ne renverse le résultat.
-2.6 ⏳ [P12] Dessiner et imprimer le boîtier — PETG non chargé en carbone, ouvertures USB, interrupteur, bouton et LED, antenne GPS vers le ciel
+2.6 🔶 [P12] Dessiner et imprimer le boîtier — PETG non chargé en carbone, ouvertures USB, interrupteur, bouton et LED, antenne GPS vers le ciel
 
 ⏳ **Action attendue le 2026-11-29** : réaliser le boîtier — dire quand il est fait.
+
+**Rouvert le 2026-12-19** : l'utilisateur est sur la conception ; aucun résultat à archiver, rien d'imprimé ni de pesé.
 
 ## Étape 3 — Signalisation, énergie et conformité de l'émission  [E6]
 
